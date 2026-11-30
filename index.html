@@ -448,6 +448,7 @@ body{font-family:'DM Sans',-apple-system,sans-serif;background:var(--bg);color:v
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-functions-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-messaging-compat.js"></script>
 <script>
 firebase.initializeApp({apiKey:"AIzaSyDMsL5kyKDSVakihwvgrgtOqFlVObDehpw",authDomain:"booktok-46e7a.firebaseapp.com",databaseURL:"https://booktok-46e7a-default-rtdb.firebaseio.com",projectId:"booktok-46e7a",storageBucket:"booktok-46e7a.firebasestorage.app",messagingSenderId:"749806717436",appId:"1:749806717436:web:672e38f0bc13532fb74a79"});
@@ -782,6 +783,7 @@ g.innerHTML=posts.map(p=>`<div class="p-card" onclick="showEd('${p.id}')"><div c
 // EDITOR
 function renderEd(){const el=document.getElementById('pgEdit');const p=curPostId&&postsCache[curPostId]?postsCache[curPostId]:{};edImgs=[...(p.images||[])];selStatus=p.status||'draft';const st=(p.hashtags||'').split(/\s+/).filter(t=>t.startsWith('#'));
 el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div class="dropzone" id="dz" onclick="document.getElementById('fIn').click()"><div class="dz-icon">&#128194;</div><div class="dz-txt">Drop images, <b>browse</b>, or paste</div><input type="file" id="fIn" multiple accept="image/*" style="display:none" onchange="hFiles(this.files)"></div><div class="img-gal" id="imgG">${edImgs.map((img,i)=>imgH(img,i)).join('')}</div></div>
+<div class="ed-sec"><div class="ed-lb">&#10024; TikTok Slides</div><div id="slBuilder"></div></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook</div><button class="cp-btn" onclick="cpF('hookI',this)">Copy</button></div><textarea class="ed-ta sm" id="hookI" placeholder="Opening hook...">${esc(p.hook||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#127910; Slideshow Title</div><button class="cp-btn" onclick="cpF('slideI',this)">Copy</button></div><textarea class="ed-ta sm" id="slideI" placeholder="Title shown on slideshow...">${esc(p.slideshowTitle||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#128172; Caption</div><button class="cp-btn" onclick="cpF('capI',this)">Copy</button></div><textarea class="ed-ta lg" id="capI" placeholder="Full caption...">${esc(p.caption||'')}</textarea></div>
@@ -791,10 +793,10 @@ el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div 
 <div class="ed-sec"><div class="ed-lb">Status</div><div class="st-pick"><div class="st-opt ${selStatus==='draft'?'active':''}" data-s="draft" onclick="pSt(this,'draft')">Draft</div><div class="st-opt ${selStatus==='ready'?'active':''}" data-s="ready" onclick="pSt(this,'ready')">Ready</div><div class="st-opt ${selStatus==='posted'?'active':''}" data-s="posted" onclick="pSt(this,'posted')">Posted</div></div></div>
 <div class="ed-sec"><div class="col-hd" onclick="togCol(this)"><div class="ed-lb" style="margin:0">&#128221; Notes</div><span class="arr">&#9660;</span></div><div class="col-bd"><textarea class="ed-ta sm" id="notI" placeholder="Internal notes...">${esc(p.notes||'')}</textarea></div></div>
 <div class="ed-sec"><div class="col-hd" onclick="togCol(this)"><div class="ed-lb" style="margin:0">&#128218; Context</div><span class="arr">&#9660;</span></div><div class="col-bd"><textarea class="ed-ta sm" id="ctxI" placeholder="Book title, tropes...">${esc(p.context||'')}</textarea></div></div>
-<div style="height:70px"></div><div class="save-bar">${curPostId?'<button class="sv-btn out" onclick="delPost()">Delete</button><button class="sv-btn out" onclick="duplicatePost()">Duplicate</button>':''}<button class="sv-btn pri" onclick="savePost()">Save</button></div>`;setupDrop();setupPaste()}
+<div style="height:70px"></div><div class="save-bar">${curPostId?'<button class="sv-btn out" onclick="delPost()">Delete</button><button class="sv-btn out" onclick="duplicatePost()">Duplicate</button>':''}<button class="sv-btn pri" onclick="savePost()">Save</button></div>`;setupDrop();setupPaste();if(window.SlideBuilder)SlideBuilder.mount(p)}
 
 function imgH(s,i){return`<div class="img-it"><img src="${s}" alt="" crossorigin="anonymous"><button class="img-sv" onclick="event.stopPropagation();dlI(${i})" title="Save">&#8595;</button><button class="img-rm" onclick="event.stopPropagation();rmI(${i})" title="Remove">&#10005;</button></div>`}
-function refG(){const g=document.getElementById('imgG');if(g)g.innerHTML=edImgs.map((img,i)=>imgH(img,i)).join('')}
+function refG(){const g=document.getElementById('imgG');if(g)g.innerHTML=edImgs.map((img,i)=>imgH(img,i)).join('');if(window.SlideBuilder)SlideBuilder.refresh()}
 async function hFiles(fs){for(const f of fs){if(!f||!f.type.startsWith('image/'))continue;try{const d=await toDataUrl(f);if(d&&typeof d==='string'&&d.startsWith('data:image/'))edImgs.push(d)}catch(e){console.warn('Image read failed:',e)}}refG()}
 function toDataUrl(f){return new Promise(r=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.readAsDataURL(f)})}
 function rmI(i){edImgs.splice(i,1);refG()}
@@ -879,13 +881,14 @@ for(let i=0;i<edImgs.length;i++){
     catch(e){toast('Image '+(i+1)+' failed to upload — not saved');console.warn('Upload failed, dropping slide',i+1,e)}
   }else{finalImgs.push(img)}
 }
-const d={hook:document.getElementById('hookI')?.value||'',slideshowTitle:document.getElementById('slideI')?.value||'',caption:document.getElementById('capI')?.value||'',hashtags:document.getElementById('tagI')?.value||'',scheduledDate:document.getElementById('schD')?.value||'',scheduledTime:document.getElementById('schT')?.value||'',status:selStatus,notes:document.getElementById('notI')?.value||'',context:document.getElementById('ctxI')?.value||'',images:finalImgs,updatedAt:Date.now()};try{await db.ref(`users/${user.uid}/posts/${curAuthor.id}/${pid}`).set(d);postsCache[pid]=d;curPostId=pid;
+const d={hook:document.getElementById('hookI')?.value||'',slideshowTitle:document.getElementById('slideI')?.value||'',caption:document.getElementById('capI')?.value||'',hashtags:document.getElementById('tagI')?.value||'',scheduledDate:document.getElementById('schD')?.value||'',scheduledTime:document.getElementById('schT')?.value||'',status:selStatus,notes:document.getElementById('notI')?.value||'',context:document.getElementById('ctxI')?.value||'',images:finalImgs,updatedAt:Date.now(),...(window.SlideBuilder?SlideBuilder.saveFields():{})};try{await db.ref(`users/${user.uid}/posts/${curAuthor.id}/${pid}`).set(d);postsCache[pid]=d;curPostId=pid;
 if(selStatus==='posted'&&curAuthor&&d.scheduledDate){const an=curAuthor.name.toLowerCase();const mt=tasks.find(t=>t.category==='Post'&&!t.done&&!t.archived&&t.dueDate===d.scheduledDate&&t.text.toLowerCase().includes(an));if(mt){await db.ref(`users/${user.uid}/tasks2/${mt.id}`).update({done:true,archived:true});toast('Saved & task checked off!')}else{toast('Saved!')}}else{toast('Saved!')}
 goBack()}catch(e){toast('Error: '+e.message)}}
 async function delPost(){if(!user||!curAuthor||!curPostId)return;if(!confirm('Delete this post?'))return;try{
 // Clean up Storage images — but ONLY delete files no other post still references,
 // so deleting one post can never pull an image out from under another (e.g. an old duplicate).
 const p=postsCache[curPostId];
+if(p&&Array.isArray(p.builtImages)){for(const u of p.builtImages){try{await storage.refFromURL(u).delete()}catch(e){}}}
 if(p&&p.images){
   for(let i=0;i<p.images.length;i++){
     const url=p.images[i];
@@ -951,6 +954,7 @@ async function duplicatePost(authorId,pid,ev){
     status:'draft',              // copies always start as draft
     notes:src.notes||'',
     context:src.context||'',
+    slideCfg:src.slideCfg||null,
     images:newImages,            // its own files, never shared with the original
     updatedAt:Date.now()
   };
@@ -1079,5 +1083,6 @@ async function saveFollowerCount(aid,newCount){
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
 </script>
+<script src="slides.js"></script>
 </body>
 </html>
