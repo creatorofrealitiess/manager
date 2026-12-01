@@ -29,8 +29,17 @@
 .sb-th canvas{width:100%;display:block}
 .sb-th span{position:absolute;top:3px;left:4px;font-size:.62rem;font-weight:700;color:#fff;text-shadow:0 1px 2px #000}
 .sb-add{flex:0 0 auto;width:76px;height:120px;border:2px dashed var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--txt3);font-size:1.4rem;cursor:pointer;background:none}
-.sb-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;margin-top:12px}
-@media(max-width:600px){.sb-main{grid-template-columns:1fr}}
+.sb-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:12px;align-items:start}
+.sb-col-prev{position:sticky;top:70px}
+.sb-hint{font-size:.7rem;color:var(--txt3);text-align:center;margin:6px 0 2px}
+.sb-acts{justify-content:center;margin-top:6px}
+.sb-prev canvas{touch-action:none;cursor:grab}
+.sb-prev canvas.dragging{cursor:grabbing}
+.sb-det{border-top:1px solid var(--border);margin-top:12px;padding-top:8px}
+.sb-det summary{cursor:pointer;font:600 .78rem 'DM Sans',sans-serif;color:var(--txt2);padding:4px 0;list-style:none}
+.sb-det summary::before{content:'▸ ';color:var(--txt3)}
+.sb-det[open] summary::before{content:'▾ '}
+@media(max-width:700px){.sb-main{grid-template-columns:1fr}.sb-col-prev{position:static}}
 .sb-prev{background:#111;border-radius:10px;overflow:hidden;align-self:start}
 .sb-prev canvas{width:100%;display:block}
 .sb-seg{display:flex;gap:4px;background:var(--bg-warm);border-radius:8px;padding:3px;margin-bottom:10px}
@@ -169,39 +178,38 @@
     const c = cr || {}; const t = c.t || 0, b = c.b || 0, l = c.l || 0, r = c.r || 0;
     return { sx: iw * l, sy: ih * t, sw: Math.max(1, iw * (1 - l - r)), sh: Math.max(1, ih * (1 - t - b)) };
   }
-  // draw a source rect to fill the whole canvas (cover), panned by px/py (0..1)
-  function drawCover(ctx, im, src, Wd, Hd, px, py) {
-    const scale = Math.max(Wd / src.sw, Hd / src.sh);
+  // draw a source rect to fill the whole canvas (cover), zoomed + panned (0..1)
+  function drawCover(ctx, im, src, Wd, Hd, px, py, zoom) {
+    const scale = Math.max(Wd / src.sw, Hd / src.sh) * Math.max(1, zoom || 1);
     const vw = Wd / scale, vh = Hd / scale;
-    const sx = src.sx + (src.sw - vw) * (px == null ? 0.5 : px);
-    const sy = src.sy + (src.sh - vh) * (py == null ? 0.5 : py);
+    const ovx = src.sw - vw, ovy = src.sh - vh;
+    const sx = src.sx + ovx * (px == null ? 0.5 : px);
+    const sy = src.sy + ovy * (py == null ? 0.5 : py);
     ctx.drawImage(im, sx, sy, vw, vh, 0, 0, Wd, Hd);
+    return { scale, ovx, ovy };
   }
   function slideHeight(src, aspect) {
     const r = ASPECTS[aspect || 'orig'];
     return Math.round(r ? W * r : src.sh * W / src.sw);
   }
 
+  // Renders one slide. The canvas gets ._geo with where things landed, so the
+  // preview can tell what you're dragging.
   async function renderSlide(s, imgs, style) {
     await fontReady;
     const c = document.createElement('canvas');
     const ctx = c.getContext('2d');
     if (!imgs.length) { c.width = W; c.height = W * 16 / 9; return c; }
     const T = { size: style.size * W, weight: style.weight, outline: style.outline, lineH: style.lineH, wrapW: style.wrap * W, cx: W / 2 };
+    const geo = { H: 0, photo: null, text: null, card: null };
 
-    if (s.type === 'full') {
-      const im = await loadImg(imgs[clampIdx(s.card, imgs)]);
-      const src = cropRect(im, s.crop);
-      c.width = W; c.height = slideHeight(src, s.aspect);
-      drawCover(ctx, im, src, W, c.height, s.panX, s.panY);
-      return c;
-    }
-    const bg = await loadImg(imgs[clampIdx(s.bg, imgs)]);
-    const bsrc = cropRect(bg, null);
+    const baseIdx = s.type === 'full' ? s.card : s.bg;
+    const base = await loadImg(imgs[clampIdx(baseIdx, imgs)]);
+    const bsrc = cropRect(base, s.type === 'full' ? s.crop : null);
     c.width = W; c.height = slideHeight(bsrc, s.aspect);
-    const H = c.height;
-    drawCover(ctx, bg, bsrc, W, H, s.panX, s.panY);
-    if (s.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${s.dim})`; ctx.fillRect(0, 0, W, H); }
+    const H = geo.H = c.height;
+    geo.photo = drawCover(ctx, base, bsrc, W, H, s.panX, s.panY, s.zoom);
+    if (s.dim > 0 && s.type !== 'full') { ctx.fillStyle = `rgba(0,0,0,${s.dim})`; ctx.fillRect(0, 0, W, H); }
 
     if (s.type === 'card') {
       const cim = await loadImg(imgs[clampIdx(s.card, imgs)]);
@@ -211,11 +219,15 @@
       const cx = (W - cw) / 2;
       const cy = H * s.cardY - ch / 2;
       ctx.drawImage(cim, src.sx, src.sy, src.sw, src.sh, cx, cy, cw, ch);
-      // title sits on the card's top edge, overlapping it slightly
-      drawTikTokText(ctx, s.text, { ...T, y: cy + T.size * 0.45, anchor: 'bottom' });
+      geo.card = { x: cx, y: cy, w: cw, h: ch };
+      // title follows the card's top edge unless it has been dragged (ty)
+      geo.text = s.ty != null
+        ? drawTikTokText(ctx, s.text, { ...T, y: H * s.ty, anchor: 'center' })
+        : drawTikTokText(ctx, s.text, { ...T, y: cy + T.size * 0.45, anchor: 'bottom' });
     } else {
-      drawTikTokText(ctx, s.text, { ...T, y: H * s.y, anchor: 'center' });
+      geo.text = drawTikTokText(ctx, s.text, { ...T, y: H * (s.y == null ? 0.5 : s.y), anchor: 'center' });
     }
+    c._geo = geo;
     return c;
   }
 
@@ -256,6 +268,8 @@
 
   function root() { return document.getElementById('slBuilder'); }
 
+  const LAYOUTS = [['hook', 'Text on photo'], ['card', 'Excerpt on photo'], ['full', 'Image only']];
+
   function draw() {
     const el = root();
     if (!el) return;
@@ -266,46 +280,53 @@
     if (!plan.length) plan = defaultPlan(post, edImgs);
     sel = Math.min(sel, plan.length - 1);
     const s = plan[sel];
-    const pick = (field) => `<div class="sb-pick">${edImgs.map((src, i) => `<img src="${src}" class="${s[field] === i ? 'on' : ''}" data-f="${field}" data-i="${i}" crossorigin="anonymous">`).join('')}</div>`;
+    const pct = (v) => Math.round(v * 100) + '%';
     const rng = (key, label, min, max, step, val, fmt) =>
       `<div class="sb-lab">${label}<b id="sbv_${key}">${fmt(val)}</b></div><input class="sb-rng" type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-k="${key}">`;
-    const pct = (v) => Math.round(v * 100) + '%';
+    const pick = (field) => `<div class="sb-pick">${edImgs.map((src, i) => `<img src="${escA(src)}" class="${s[field] === i ? 'on' : ''}" data-f="${field}" data-i="${i}" crossorigin="anonymous">`).join('')}</div>`;
     const sentPill = tiktok && tiktok.sentAt ? `<span class="sb-sent">Sent to TikTok ${new Date(tiktok.sentAt).toLocaleDateString()}</span>` : '';
+    const isOpen = (k) => (openSections.has(k) ? 'open' : '');
+    const zoom = s.zoom || 1;
 
     el.innerHTML = `<div class="sb-wrap">
   <div class="sb-top"><button class="sb-auto" id="sbAuto">&#10024; Auto layout</button><button class="sb-gear" id="sbGear" title="AI settings">&#9881;&#65039;</button></div>
   <div class="sb-ai" id="sbAi">${esc(aiMsg)}</div>
-  <div class="sb-strip" id="sbStrip">${plan.map((_, i) => `<div class="sb-th ${i === sel ? 'on' : ''}" data-sel="${i}"><span>${i + 1}</span><canvas></canvas></div>`).join('')}<button class="sb-add" id="sbAdd" title="Add slide">+</button></div>
+  <div class="sb-strip" id="sbStrip">${plan.map((x, i) => `<div class="sb-th ${i === sel ? 'on' : ''}" data-sel="${i}"><span>${i + 1}${x.text && x.text.trim() ? ' · T' : ''}</span><canvas></canvas></div>`).join('')}<button class="sb-add" id="sbAdd" title="Add a slide">+</button></div>
   <div class="sb-main">
-    <div class="sb-prev"><canvas id="sbPrev"></canvas></div>
-    <div>
-      <div class="sb-seg">
-        <button data-type="hook" class="${s.type === 'hook' ? 'on' : ''}">Text on photo</button>
-        <button data-type="card" class="${s.type === 'card' ? 'on' : ''}">Excerpt on photo</button>
-        <button data-type="full" class="${s.type === 'full' ? 'on' : ''}">Image only</button>
+    <div class="sb-col-prev">
+      <div class="sb-prev"><canvas id="sbPrev"></canvas></div>
+      <div class="sb-hint">Drag the text, the excerpt or the photo to move it</div>
+      <div class="sb-row sb-acts">
+        <button class="sb-mini" data-act="left" title="Move slide left">&#9664;</button><button class="sb-mini" data-act="right" title="Move slide right">&#9654;</button>
+        <button class="sb-mini" data-act="dup">Duplicate slide</button><button class="sb-mini" data-act="del">Delete slide</button>
       </div>
-      ${s.type !== 'full' ? `<div class="sb-lab">Photo</div>${pick('bg')}` : ''}
-      ${s.type !== 'hook' ? `<div class="sb-lab">${s.type === 'full' ? 'Image' : 'Excerpt'}</div>${pick('card')}` : ''}
-      ${s.type !== 'full' ? `<div class="sb-lab">${s.type === 'card' ? 'Title over excerpt' : 'Text'}<span class="sb-row"><button class="sb-mini" data-fill="hook">Use hook</button><button class="sb-mini" data-fill="title">Use title</button></span></div>
-      <textarea class="sb-ta" id="sbText" placeholder="${s.type === 'card' ? 'Optional — e.g. “F*ck the PR.” or emojis' : 'Hook text (Enter = new line)'}">${esc(s.text || '')}</textarea>` : ''}
-      ${s.type === 'hook' ? rng('y', 'Text position', 0.12, 0.88, 0.01, s.y, pct) : ''}
-      ${s.type === 'card' ? rng('cardW', 'Excerpt size', 0.4, 1, 0.01, s.cardW, pct) + rng('cardY', 'Excerpt position', 0.2, 0.8, 0.01, s.cardY, pct) : ''}
-      ${s.type !== 'full' ? rng('dim', 'Darken photo', 0, 0.6, 0.02, s.dim, pct) : ''}
-      <div class="sb-lab">Shape <button class="sb-mini" data-act="aspAll">Apply to all slides</button></div>
+    </div>
+    <div class="sb-col-ctl">
+      <div class="sb-lab">Text on slide ${sel + 1}<span class="sb-row"><button class="sb-mini" data-fill="hook">Use hook</button><button class="sb-mini" data-fill="title">Use title</button>${s.type === 'card' && s.ty != null ? '<button class="sb-mini" data-act="snap">Snap to excerpt</button>' : ''}</span></div>
+      <textarea class="sb-ta" id="sbText" placeholder="Type text for this slide, or leave empty (Enter = new line)">${esc(s.text || '')}</textarea>
+      <div class="sb-lab">Layout</div>
+      <div class="sb-seg">${LAYOUTS.map(([t, l]) => `<button data-type="${t}" class="${s.type === t ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${rng('zoom', s.type === 'full' ? 'Zoom image' : 'Zoom photo', 1, 2, 0.01, zoom, (v) => v.toFixed(2) + '×')}
+      ${s.type === 'card' ? rng('cardW', 'Excerpt size', 0.4, 1, 0.01, s.cardW, pct) : ''}
+      ${s.type !== 'full' ? rng('dim', 'Darken photo', 0, 0.6, 0.02, s.dim || 0, pct) : ''}
+      <div class="sb-lab">Shape <button class="sb-mini" data-act="aspAll">Use on all slides</button></div>
       <div class="sb-seg">${Object.keys(ASPECTS).map((a) => `<button data-asp="${a}" class="${(s.aspect || 'orig') === a ? 'on' : ''}">${a === 'orig' ? 'Original' : a}</button>`).join('')}</div>
-      ${(s.aspect || 'orig') !== 'orig' ? rng('panX', 'Photo position ↔', 0, 1, 0.01, s.panX == null ? 0.5 : s.panX, pct) + rng('panY', 'Photo position ↕', 0, 1, 0.01, s.panY == null ? 0.5 : s.panY, pct) : ''}
-      ${s.type !== 'hook' ? `<div class="sb-lab" style="margin-top:14px">Crop ${s.type === 'full' ? 'image' : 'excerpt'} <button class="sb-mini" data-act="cropReset">Reset crop</button></div>
+      <details class="sb-det" data-sec="imgs" ${isOpen('imgs')}><summary>Change images</summary>
+        ${s.type !== 'full' ? `<div class="sb-lab">Photo</div>${pick('bg')}` : ''}
+        ${s.type !== 'hook' ? `<div class="sb-lab">${s.type === 'full' ? 'Image' : 'Excerpt'}</div>${pick('card')}` : ''}
+      </details>
+      ${s.type !== 'hook' ? `<details class="sb-det" data-sec="crop" ${isOpen('crop')}><summary>Crop ${s.type === 'full' ? 'image' : 'excerpt'}</summary>
         ${rng('crop_t', 'Top', 0, 0.45, 0.005, (s.crop || {}).t || 0, pct)}${rng('crop_b', 'Bottom', 0, 0.45, 0.005, (s.crop || {}).b || 0, pct)}
-        ${rng('crop_l', 'Left', 0, 0.3, 0.005, (s.crop || {}).l || 0, pct)}${rng('crop_r', 'Right', 0, 0.3, 0.005, (s.crop || {}).r || 0, pct)}` : ''}
-      <div class="sb-row" style="margin-top:10px">
-        <button class="sb-mini" data-act="left">◀ Move</button><button class="sb-mini" data-act="right">Move ▶</button>
-        <button class="sb-mini" data-act="dup">Duplicate</button><button class="sb-mini" data-act="del">Remove slide</button>
-      </div>
-      <div class="sb-lab" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">Text style · all slides <button class="sb-mini" data-act="resetStyle">Reset</button></div>
-      ${rng('S_size', 'Text size', 0.035, 0.08, 0.001, style.size, (v) => Math.round(v * W) + 'px')}
-      ${rng('S_weight', 'Weight', 450, 700, 5, style.weight, (v) => v)}
-      ${rng('S_outline', 'Outline', 0, 0.14, 0.002, style.outline, (v) => (v * style.size * W).toFixed(1) + 'px')}
-      ${rng('S_wrap', 'Line width', 0.5, 0.92, 0.01, style.wrap, pct)}
+        ${rng('crop_l', 'Left', 0, 0.3, 0.005, (s.crop || {}).l || 0, pct)}${rng('crop_r', 'Right', 0, 0.3, 0.005, (s.crop || {}).r || 0, pct)}
+        <div class="sb-row" style="margin-top:8px"><button class="sb-mini" data-act="cropReset">Reset crop</button></div>
+      </details>` : ''}
+      <details class="sb-det" data-sec="style" ${isOpen('style')}><summary>Text style · all slides</summary>
+        ${rng('S_size', 'Text size', 0.035, 0.08, 0.001, style.size, (v) => Math.round(v * W) + 'px')}
+        ${rng('S_weight', 'Weight', 450, 700, 5, style.weight, (v) => v)}
+        ${rng('S_outline', 'Outline', 0, 0.14, 0.002, style.outline, (v) => (v * style.size * W).toFixed(1) + 'px')}
+        ${rng('S_wrap', 'Line width', 0.5, 0.92, 0.01, style.wrap, pct)}
+        <div class="sb-row" style="margin-top:8px"><button class="sb-mini" data-act="resetStyle">Reset text style</button></div>
+      </details>
     </div>
   </div>
   <div class="sb-btns">
@@ -319,6 +340,8 @@
     drawPreview();
   }
 
+  const openSections = new Set();
+  let lastGeo = null;
   let prevTimer = null;
   function drawPreview() {
     cancelAnimationFrame(prevTimer);
@@ -327,8 +350,9 @@
       if (!cv || !plan[sel]) return;
       try {
         const c = await renderSlide(plan[sel], edImgs, style);
-        cv.width = c.width; cv.height = c.height;
+        if (cv.width !== c.width || cv.height !== c.height) { cv.width = c.width; cv.height = c.height; }
         cv.getContext('2d').drawImage(c, 0, 0);
+        lastGeo = c._geo;
       } catch (e) { console.warn(e); }
     });
   }
@@ -352,23 +376,71 @@
     thumbTimer = setTimeout(drawThumbs, 250);
   }
 
+  // Drag on the preview: text moves up/down, the excerpt card moves up/down,
+  // anything else pans the photo.
+  function wireDrag(cv) {
+    let drag = null;
+    const pt = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+    cv.onpointerdown = (e) => {
+      const g = lastGeo; if (!g) return;
+      const p = pt(e), s = plan[sel], pad = W * 0.03;
+      let what = 'photo';
+      if (g.text && p.y >= g.text.top - pad && p.y <= g.text.bottom + pad) what = 'text';
+      else if (g.card && p.x >= g.card.x && p.x <= g.card.x + g.card.w && p.y >= g.card.y && p.y <= g.card.y + g.card.h) what = 'card';
+      if (what === 'photo' && !(g.photo && (g.photo.ovx > 1 || g.photo.ovy > 1))) return; // nothing to pan
+      drag = { what, p0: p, H: g.H, photo: g.photo, mid: g.text ? (g.text.top + g.text.bottom) / 2 : 0,
+        cardY: s.cardY, panX: s.panX == null ? 0.5 : s.panX, panY: s.panY == null ? 0.5 : s.panY };
+      cv.setPointerCapture(e.pointerId);
+      cv.classList.add('dragging');
+      e.preventDefault();
+    };
+    cv.onpointermove = (e) => {
+      if (!drag) return;
+      const p = pt(e), s = plan[sel], dx = p.x - drag.p0.x, dy = p.y - drag.p0.y;
+      if (drag.what === 'text') {
+        const v = clamp((drag.mid + dy) / drag.H, 0.04, 0.96, 0.5);
+        if (s.type === 'card') s.ty = v; else s.y = v;
+      } else if (drag.what === 'card') {
+        s.cardY = clamp(drag.cardY + dy / drag.H, 0.1, 0.9, 0.53);
+      } else {
+        const ph = drag.photo;
+        if (ph.ovx > 1) s.panX = clamp(drag.panX - (dx / ph.scale) / ph.ovx, 0, 1, 0.5);
+        if (ph.ovy > 1) s.panY = clamp(drag.panY - (dy / ph.scale) / ph.ovy, 0, 1, 0.5);
+      }
+      changed(false);
+    };
+    const end = () => {
+      if (!drag) return;
+      const wasTitle = drag.what === 'text' && plan[sel].type === 'card';
+      drag = null; cv.classList.remove('dragging');
+      if (wasTitle) draw(); // shows the "Snap to excerpt" button
+    };
+    cv.onpointerup = end; cv.onpointercancel = end;
+  }
+
   function wire(el) {
+    wireDrag(el.querySelector('#sbPrev'));
+    el.querySelectorAll('.sb-det').forEach((d) => (d.ontoggle = () => { if (d.open) openSections.add(d.dataset.sec); else openSections.delete(d.dataset.sec); }));
     el.querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => { sel = +b.dataset.sel; draw(); }));
     el.querySelector('#sbAdd').onclick = () => {
-      const last = plan[plan.length - 1];
-      plan.push({ ...DEF_CARD, bg: last ? last.bg || 0 : 0, card: Math.min(edImgs.length - 1, 1), text: '' });
-      sel = plan.length - 1; changed(true);
+      const cur = plan[sel] || {};
+      plan.splice(sel + 1, 0, { ...DEF_HOOK, bg: cur.bg || 0, aspect: cur.aspect, text: '' });
+      sel++; changed(true);
     };
     el.querySelectorAll('[data-type]').forEach((b) => (b.onclick = () => {
       const s = plan[sel]; const t = b.dataset.type;
       plan[sel] = { ...(t === 'card' ? DEF_CARD : DEF_HOOK), ...s, type: t };
       if (t !== 'hook' && plan[sel].card == null) plan[sel].card = Math.min(edImgs.length - 1, 1);
+      if (t === 'full') plan[sel].zoom = 1;
       changed(true);
     }));
     el.querySelectorAll('[data-asp]').forEach((b) => (b.onclick = () => { plan[sel].aspect = b.dataset.asp; changed(true); }));
     el.querySelectorAll('.sb-pick img').forEach((im) => (im.onclick = () => { plan[sel][im.dataset.f] = +im.dataset.i; changed(true); }));
     const ta = el.querySelector('#sbText');
-    if (ta) ta.oninput = () => { plan[sel].text = ta.value; changed(false); };
+    ta.oninput = () => {
+      plan[sel].text = ta.value; changed(false);
+      const th = el.querySelector(`[data-sel="${sel}"] span`); if (th) th.textContent = `${sel + 1}${ta.value.trim() ? ' · T' : ''}`;
+    };
     el.querySelectorAll('[data-fill]').forEach((b) => (b.onclick = () => {
       const v = b.dataset.fill === 'hook' ? (document.getElementById('hookI') || {}).value : (document.getElementById('slideI') || {}).value;
       plan[sel].text = v || ''; changed(true);
@@ -379,18 +451,19 @@
       else if (k.startsWith('crop_')) plan[sel].crop = { ...(plan[sel].crop || {}), [k.slice(5)]: v };
       else plan[sel][k] = v;
       const lab = document.getElementById('sbv_' + k);
-      if (lab) lab.textContent = k === 'S_size' ? Math.round(v * W) + 'px' : k === 'S_weight' ? v : k === 'S_outline' ? (v * style.size * W).toFixed(1) + 'px' : Math.round(v * 100) + '%';
+      if (lab) lab.textContent = k === 'S_size' ? Math.round(v * W) + 'px' : k === 'S_weight' ? v : k === 'S_outline' ? (v * style.size * W).toFixed(1) + 'px' : k === 'zoom' ? v.toFixed(2) + '×' : Math.round(v * 100) + '%';
       changed(false);
     }));
     el.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
       const a = b.dataset.act;
       if (a === 'left' && sel > 0) { [plan[sel - 1], plan[sel]] = [plan[sel], plan[sel - 1]]; sel--; }
       if (a === 'right' && sel < plan.length - 1) { [plan[sel + 1], plan[sel]] = [plan[sel], plan[sel + 1]]; sel++; }
-      if (a === 'dup') { plan.splice(sel + 1, 0, { ...plan[sel] }); sel++; }
+      if (a === 'dup') { plan.splice(sel + 1, 0, JSON.parse(JSON.stringify(plan[sel]))); sel++; }
       if (a === 'del') { if (plan.length > 1) { plan.splice(sel, 1); sel = Math.max(0, sel - 1); } else return toast('A post needs at least one slide'); }
       if (a === 'resetStyle') style = { ...DEF_STYLE };
-      if (a === 'aspAll') { const asp = plan[sel].aspect || 'orig'; plan.forEach((x) => (x.aspect = asp)); toast('Shape applied to all slides'); }
+      if (a === 'aspAll') { const asp = plan[sel].aspect || 'orig'; plan.forEach((x) => (x.aspect = asp)); toast('Shape used on all slides'); }
       if (a === 'cropReset') plan[sel].crop = null;
+      if (a === 'snap') plan[sel].ty = null;
       changed(true);
     }));
     el.querySelector('#sbBuild').onclick = build;
@@ -635,8 +708,9 @@ Rules:
 - Use photos (isExcerpt=false) as bg and excerpt pages (isExcerpt=true) as card. One card slide per excerpt, in the order given.
 - text: hook slide = the hook exactly; first card slide = the title exactly (may be empty); other card slides = "".
 - aspect: pick ONE value for every slide. Prefer "3:4" for most photos, "9:16" for tall photos where cropping to 3:4 would cut the subject; "orig" only if neither works.
-- panX/panY (0..1): which part of the photo stays when the aspect crops it. Keep faces and the couple fully in frame.
-- y (hook only, 0..1, vertical center of the text block): put the text where it covers no faces or eyes, on the calmest area, usually 0.42–0.62.
+- zoom (1.0–1.6) with panX/panY (0..1): frame the photo. zoom 1 shows the whole photo (after the aspect crop); higher zooms in, and panX/panY choose which part stays (0 = left/top, 1 = right/bottom). Never cut off a face.
+- Hook slide: the text block must NOT cover any face, eyes or mouth. First try moving y to a calm area (sky, wall, clothing, dark background). If the faces sit in the middle where the text has to go, zoom in slightly (1.1–1.4) and pan so the faces move toward the top or bottom edge, leaving a calm band for the text. Same for card slides: avoid hiding faces behind the excerpt where possible.
+- y (hook only, 0..1, vertical center of the text block): usually 0.4–0.65. Estimate the text block height from the hook length (see the note in the request).
 - cardW (0.58–0.78): wide enough to read; taller excerpts get smaller widths so the card fits with breathing room. cardY (0.45–0.6): usually ~0.52, avoid covering faces when possible.
 - dim (0–0.3): 0 unless the photo is bright/busy behind the text or card.`;
 
@@ -651,7 +725,7 @@ Rules:
             type: { type: 'STRING', enum: ['hook', 'card', 'full'] },
             bg: { type: 'INTEGER' }, card: { type: 'INTEGER' }, text: { type: 'STRING' },
             y: { type: 'NUMBER' }, aspect: { type: 'STRING', enum: ['orig', '9:16', '3:4', '4:5', '1:1'] },
-            panX: { type: 'NUMBER' }, panY: { type: 'NUMBER' },
+            panX: { type: 'NUMBER' }, panY: { type: 'NUMBER' }, zoom: { type: 'NUMBER' },
             cardW: { type: 'NUMBER' }, cardY: { type: 'NUMBER' }, dim: { type: 'NUMBER' },
           },
           required: ['type', 'text', 'aspect'],
@@ -682,7 +756,7 @@ Rules:
       const parts = [{ text:
         `Hook: ${JSON.stringify(hook)}\nTitle: ${JSON.stringify(title)}\n` +
         `Images (index, size, isExcerpt):\n` + info.map((x, i) => `#${i}: ${x.w}x${x.h}, isExcerpt=${x.isExcerpt}`).join('\n') +
-        `\nThe hook text renders at ~5.4% of the slide width per line, wrapping at ~72% width. Return the slides in order.` }];
+        `\nThe hook renders in white at ~5.4% of the slide width per line and wraps at ~72% of the width: about ${Math.max(1, Math.ceil(hook.length / 28))} line(s), so the text block is roughly ${Math.max(1, Math.ceil(hook.length / 28)) * 6.4}% of the slide WIDTH tall. Return the slides in order.` }];
       info.forEach((x, i) => { parts.push({ text: `Image #${i}:` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: x.b64 } }); });
       setAiMsg(`✨ Asking ${c.model} for a layout…`);
       const out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA });
@@ -697,6 +771,7 @@ Rules:
         const base = { ...(type === 'card' ? DEF_CARD : DEF_HOOK), type };
         base.aspect = ['orig', '9:16', '3:4', '4:5', '1:1'].includes(s.aspect) ? s.aspect : 'orig';
         base.panX = clamp(s.panX, 0, 1, 0.5); base.panY = clamp(s.panY, 0, 1, 0.5);
+        base.zoom = type === 'full' ? 1 : clamp(s.zoom, 1, 1.8, 1);
         base.dim = clamp(s.dim, 0, 0.4, 0);
         if (type !== 'full') base.bg = okIdx(s.bg, photos, firstPhoto);
         if (type !== 'hook') {
