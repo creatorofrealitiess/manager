@@ -35,6 +35,24 @@
 .sb-acts{justify-content:center;margin-top:6px}
 .sb-prev canvas{touch-action:none;cursor:grab}
 .sb-prev canvas.dragging{cursor:grabbing}
+.sb-vtog{max-width:260px;margin:0 auto 10px}
+.tk-phone{position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/19.5;background:#000;border-radius:30px;overflow:hidden;box-shadow:0 0 0 6px #1b1b1b,0 10px 30px rgba(0,0,0,.25);color:#fff;font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;user-select:none}
+.tk-feed{position:absolute;left:0;right:0;top:0;bottom:7%;display:flex;align-items:center;justify-content:center;background:#000}
+.tk-feed canvas{width:100%;height:auto;max-height:100%;object-fit:contain;display:block}
+.tk-top{position:absolute;top:5.5%;left:0;right:0;text-align:center;font-size:.8rem;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.tk-top span{opacity:.7;margin-right:14px}.tk-top b{border-bottom:2px solid #fff;padding-bottom:3px}
+.tk-rail{position:absolute;right:2.5%;bottom:19%;display:flex;flex-direction:column;align-items:center;gap:14px}
+.tk-av{width:38px;height:38px;border-radius:50%;background:#c26d84;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.9rem}
+.tk-ic{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.62rem;font-weight:600;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.tk-ic svg{width:28px;height:28px;fill:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.tk-dots{position:absolute;left:0;right:0;bottom:22.5%;display:flex;justify-content:center;gap:4px}
+.tk-dots i{width:5px;height:5px;border-radius:50%;background:rgba(255,255,255,.45)}.tk-dots i.on{background:#fff}
+.tk-cap{position:absolute;left:3.5%;right:20%;bottom:8.5%;font-size:.72rem;line-height:1.35;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.tk-cap b{font-size:.8rem}.tk-cap p{margin:3px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tk-snd{font-size:.68rem;opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-nav{position:absolute;left:0;right:0;bottom:0;height:7%;background:#000;display:flex;justify-content:space-around;align-items:center;font-size:.58rem;opacity:.9;border-top:1px solid #222}
+.tk-plus{background:#fff;color:#000;border-radius:7px;padding:1px 10px;font-weight:800;font-size:.9rem}
+.tk-tap{position:absolute;top:10%;bottom:30%;width:30%;cursor:pointer}.tk-prev{left:0}.tk-next{right:20%}
 .sb-det{border-top:1px solid var(--border);margin-top:12px;padding-top:8px}
 .sb-det summary{cursor:pointer;font:600 .78rem 'DM Sans',sans-serif;color:var(--txt2);padding:4px 0;list-style:none}
 .sb-det summary::before{content:'▸ ';color:var(--txt3)}
@@ -294,8 +312,9 @@
   <div class="sb-strip" id="sbStrip">${plan.map((x, i) => `<div class="sb-th ${i === sel ? 'on' : ''}" data-sel="${i}"><span>${i + 1}${x.text && x.text.trim() ? ' · T' : ''}</span><canvas></canvas></div>`).join('')}<button class="sb-add" id="sbAdd" title="Add a slide">+</button></div>
   <div class="sb-main">
     <div class="sb-col-prev">
-      <div class="sb-prev"><canvas id="sbPrev"></canvas></div>
-      <div class="sb-hint">Drag the text, the excerpt or the photo to move it</div>
+      <div class="sb-seg sb-vtog"><button data-view="edit" class="${view === 'edit' ? 'on' : ''}">Edit</button><button data-view="tiktok" class="${view === 'tiktok' ? 'on' : ''}">TikTok view</button></div>
+      ${view === 'tiktok' ? tiktokFrame() : `<div class="sb-prev"><canvas id="sbPrev"></canvas></div>
+      <div class="sb-hint">Drag the text, the excerpt or the photo to move it</div>`}
       <div class="sb-row sb-acts">
         <button class="sb-mini" data-act="left" title="Move slide left">&#9664;</button><button class="sb-mini" data-act="right" title="Move slide right">&#9654;</button>
         <button class="sb-mini" data-act="dup">Duplicate slide</button><button class="sb-mini" data-act="del">Delete slide</button>
@@ -341,6 +360,40 @@
   }
 
   const openSections = new Set();
+  let view = 'edit';
+
+  // A phone-shaped mock of the TikTok For You feed: the slide sits in the
+  // feed area the way TikTok shows photo posts (fit to width, black around it),
+  // with the buttons, caption and sound line drawn on top — so you can see what
+  // ends up hidden behind them.
+  function tiktokFrame() {
+    const name = (curAuthor && curAuthor.name) || 'author';
+    const handle = name.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+    const capEl = document.getElementById('capI'), tagEl = document.getElementById('tagI');
+    const caption = [capEl ? capEl.value.trim() : '', tagEl ? tagEl.value.trim() : ''].filter(Boolean).join(' ');
+    const ic = {
+      heart: '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.8 4.5c2.1 0 3.6 1.1 5.2 3 1.6-1.9 3.1-3 5.2-3 3.8 0 5.9 3.9 4.4 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+      chat: '<svg viewBox="0 0 24 24"><path d="M12 3C6.5 3 2 6.8 2 11.5c0 2.6 1.4 4.9 3.6 6.5L5 21.5l4-2.1c.9.2 1.9.3 3 .3 5.5 0 10-3.8 10-8.5S17.5 3 12 3z"/></svg>',
+      mark: '<svg viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>',
+      share: '<svg viewBox="0 0 24 24"><path d="M13 4l9 8-9 8v-5c-6 0-9.5 1.7-11 5 .5-6 3.5-10.5 11-11V4z"/></svg>',
+    };
+    return `<div class="tk-phone" id="tkPhone">
+  <div class="tk-feed"><canvas id="sbPrev"></canvas></div>
+  <div class="tk-top"><span>Following</span><b>For You</b></div>
+  <div class="tk-rail">
+    <div class="tk-av">${esc(name.charAt(0).toUpperCase())}</div>
+    <div class="tk-ic">${ic.heart}<span>24.1K</span></div>
+    <div class="tk-ic">${ic.chat}<span>318</span></div>
+    <div class="tk-ic">${ic.mark}<span>2,904</span></div>
+    <div class="tk-ic">${ic.share}<span>Share</span></div>
+  </div>
+  <div class="tk-dots">${plan.map((_, i) => `<i class="${i === sel ? 'on' : ''}"></i>`).join('')}</div>
+  <div class="tk-cap"><b>@${esc(handle)}</b><p>${esc(caption || 'Your caption + hashtags show here')}</p><div class="tk-snd">&#9835; original sound — ${esc(name)}</div></div>
+  <div class="tk-nav"><span>Home</span><span>Friends</span><span class="tk-plus">+</span><span>Inbox</span><span>Profile</span></div>
+  <div class="tk-tap tk-prev" data-tk="-1"></div><div class="tk-tap tk-next" data-tk="1"></div>
+</div>
+<div class="sb-hint">Tap the left or right side to flip slides · the buttons and caption cover these areas on real phones</div>`;
+  }
   let lastGeo = null;
   let prevTimer = null;
   function drawPreview() {
@@ -419,7 +472,12 @@
   }
 
   function wire(el) {
-    wireDrag(el.querySelector('#sbPrev'));
+    if (view === 'edit') wireDrag(el.querySelector('#sbPrev'));
+    el.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => { view = b.dataset.view; draw(); }));
+    el.querySelectorAll('[data-tk]').forEach((t) => (t.onclick = () => {
+      const n = sel + (+t.dataset.tk);
+      if (n >= 0 && n < plan.length) { sel = n; draw(); }
+    }));
     el.querySelectorAll('.sb-det').forEach((d) => (d.ontoggle = () => { if (d.open) openSections.add(d.dataset.sec); else openSections.delete(d.dataset.sec); }));
     el.querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => { sel = +b.dataset.sel; draw(); }));
     el.querySelector('#sbAdd').onclick = () => {
