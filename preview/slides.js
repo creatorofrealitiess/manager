@@ -13,7 +13,7 @@
   const FONT = 'TT Slides';
   const W = 1080; // output width for every slide
   const EMOJI_FONTS = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
-  const DEF_STYLE = { size: 0.054, weight: 575, outline: 0.05, lineH: 1.18, wrap: 0.72 };
+  const DEF_STYLE = { size: 0.054, weight: 575, outline: 0.08, lineH: 1.18, wrap: 0.72 };
   const DEF_HOOK = { type: 'hook', bg: 0, text: '', y: 0.52, dim: 0 };
   const DEF_CARD = { type: 'card', bg: 0, card: 1, text: '', cardW: 0.68, cardY: 0.53, dim: 0 };
   const isEmojiWord = (w) => /\p{Extended_Pictographic}/u.test(w) && !/[\p{L}\p{N}]/u.test(w);
@@ -146,6 +146,26 @@
   // ---------- slide rendering ----------
   const clampIdx = (i, imgs) => Math.max(0, Math.min(imgs.length - 1, i | 0));
 
+  const ASPECTS = { orig: null, '9:16': 16 / 9, '3:4': 4 / 3, '4:5': 5 / 4, '1:1': 1 };
+  // source rectangle after trimming crop {t,b,l,r} (fractions of the image)
+  function cropRect(im, cr) {
+    const iw = im.naturalWidth, ih = im.naturalHeight;
+    const c = cr || {}; const t = c.t || 0, b = c.b || 0, l = c.l || 0, r = c.r || 0;
+    return { sx: iw * l, sy: ih * t, sw: Math.max(1, iw * (1 - l - r)), sh: Math.max(1, ih * (1 - t - b)) };
+  }
+  // draw a source rect to fill the whole canvas (cover), panned by px/py (0..1)
+  function drawCover(ctx, im, src, Wd, Hd, px, py) {
+    const scale = Math.max(Wd / src.sw, Hd / src.sh);
+    const vw = Wd / scale, vh = Hd / scale;
+    const sx = src.sx + (src.sw - vw) * (px == null ? 0.5 : px);
+    const sy = src.sy + (src.sh - vh) * (py == null ? 0.5 : py);
+    ctx.drawImage(im, sx, sy, vw, vh, 0, 0, Wd, Hd);
+  }
+  function slideHeight(src, aspect) {
+    const r = ASPECTS[aspect || 'orig'];
+    return Math.round(r ? W * r : src.sh * W / src.sw);
+  }
+
   async function renderSlide(s, imgs, style) {
     await fontReady;
     const c = document.createElement('canvas');
@@ -155,23 +175,26 @@
 
     if (s.type === 'full') {
       const im = await loadImg(imgs[clampIdx(s.card, imgs)]);
-      c.width = W; c.height = Math.round(im.naturalHeight * W / im.naturalWidth);
-      ctx.drawImage(im, 0, 0, c.width, c.height);
+      const src = cropRect(im, s.crop);
+      c.width = W; c.height = slideHeight(src, s.aspect);
+      drawCover(ctx, im, src, W, c.height, s.panX, s.panY);
       return c;
     }
     const bg = await loadImg(imgs[clampIdx(s.bg, imgs)]);
-    c.width = W; c.height = Math.round(bg.naturalHeight * W / bg.naturalWidth);
+    const bsrc = cropRect(bg, null);
+    c.width = W; c.height = slideHeight(bsrc, s.aspect);
     const H = c.height;
-    ctx.drawImage(bg, 0, 0, W, H);
+    drawCover(ctx, bg, bsrc, W, H, s.panX, s.panY);
     if (s.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${s.dim})`; ctx.fillRect(0, 0, W, H); }
 
     if (s.type === 'card') {
       const cim = await loadImg(imgs[clampIdx(s.card, imgs)]);
+      const src = cropRect(cim, s.crop);
       const cw = W * s.cardW;
-      const ch = cim.naturalHeight * cw / cim.naturalWidth;
+      const ch = src.sh * cw / src.sw;
       const cx = (W - cw) / 2;
       const cy = H * s.cardY - ch / 2;
-      ctx.drawImage(cim, cx, cy, cw, ch);
+      ctx.drawImage(cim, src.sx, src.sy, src.sw, src.sh, cx, cy, cw, ch);
       // title sits on the card's top edge, overlapping it slightly
       drawTikTokText(ctx, s.text, { ...T, y: cy + T.size * 0.45, anchor: 'bottom' });
     } else {
@@ -248,6 +271,12 @@
       ${s.type === 'hook' ? rng('y', 'Text position', 0.12, 0.88, 0.01, s.y, pct) : ''}
       ${s.type === 'card' ? rng('cardW', 'Excerpt size', 0.4, 1, 0.01, s.cardW, pct) + rng('cardY', 'Excerpt position', 0.2, 0.8, 0.01, s.cardY, pct) : ''}
       ${s.type !== 'full' ? rng('dim', 'Darken photo', 0, 0.6, 0.02, s.dim, pct) : ''}
+      <div class="sb-lab">Shape <button class="sb-mini" data-act="aspAll">Apply to all slides</button></div>
+      <div class="sb-seg">${Object.keys(ASPECTS).map((a) => `<button data-asp="${a}" class="${(s.aspect || 'orig') === a ? 'on' : ''}">${a === 'orig' ? 'Original' : a}</button>`).join('')}</div>
+      ${(s.aspect || 'orig') !== 'orig' ? rng('panX', 'Photo position ↔', 0, 1, 0.01, s.panX == null ? 0.5 : s.panX, pct) + rng('panY', 'Photo position ↕', 0, 1, 0.01, s.panY == null ? 0.5 : s.panY, pct) : ''}
+      ${s.type !== 'hook' ? `<div class="sb-lab" style="margin-top:14px">Crop ${s.type === 'full' ? 'image' : 'excerpt'} <button class="sb-mini" data-act="cropReset">Reset crop</button></div>
+        ${rng('crop_t', 'Top', 0, 0.45, 0.005, (s.crop || {}).t || 0, pct)}${rng('crop_b', 'Bottom', 0, 0.45, 0.005, (s.crop || {}).b || 0, pct)}
+        ${rng('crop_l', 'Left', 0, 0.3, 0.005, (s.crop || {}).l || 0, pct)}${rng('crop_r', 'Right', 0, 0.3, 0.005, (s.crop || {}).r || 0, pct)}` : ''}
       <div class="sb-row" style="margin-top:10px">
         <button class="sb-mini" data-act="left">◀ Move</button><button class="sb-mini" data-act="right">Move ▶</button>
         <button class="sb-mini" data-act="dup">Duplicate</button><button class="sb-mini" data-act="del">Remove slide</button>
@@ -316,6 +345,7 @@
       if (t !== 'hook' && plan[sel].card == null) plan[sel].card = Math.min(edImgs.length - 1, 1);
       changed(true);
     }));
+    el.querySelectorAll('[data-asp]').forEach((b) => (b.onclick = () => { plan[sel].aspect = b.dataset.asp; changed(true); }));
     el.querySelectorAll('.sb-pick img').forEach((im) => (im.onclick = () => { plan[sel][im.dataset.f] = +im.dataset.i; changed(true); }));
     const ta = el.querySelector('#sbText');
     if (ta) ta.oninput = () => { plan[sel].text = ta.value; changed(false); };
@@ -325,7 +355,9 @@
     }));
     el.querySelectorAll('.sb-rng').forEach((r) => (r.oninput = () => {
       const k = r.dataset.k; const v = parseFloat(r.value);
-      if (k.startsWith('S_')) style[k.slice(2)] = v; else plan[sel][k] = v;
+      if (k.startsWith('S_')) style[k.slice(2)] = v;
+      else if (k.startsWith('crop_')) plan[sel].crop = { ...(plan[sel].crop || {}), [k.slice(5)]: v };
+      else plan[sel][k] = v;
       const lab = document.getElementById('sbv_' + k);
       if (lab) lab.textContent = k === 'S_size' ? Math.round(v * W) + 'px' : k === 'S_weight' ? v : k === 'S_outline' ? (v * style.size * W).toFixed(1) + 'px' : Math.round(v * 100) + '%';
       changed(false);
@@ -337,6 +369,8 @@
       if (a === 'dup') { plan.splice(sel + 1, 0, { ...plan[sel] }); sel++; }
       if (a === 'del') { if (plan.length > 1) { plan.splice(sel, 1); sel = Math.max(0, sel - 1); } else return toast('A post needs at least one slide'); }
       if (a === 'resetStyle') style = { ...DEF_STYLE };
+      if (a === 'aspAll') { const asp = plan[sel].aspect || 'orig'; plan.forEach((x) => (x.aspect = asp)); toast('Shape applied to all slides'); }
+      if (a === 'cropReset') plan[sel].crop = null;
       changed(true);
     }));
     el.querySelector('#sbBuild').onclick = build;
