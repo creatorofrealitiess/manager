@@ -311,15 +311,15 @@
       ${s.type !== 'full' ? rng('dim', 'Darken photo', 0, 0.6, 0.02, s.dim || 0, pct) : ''}
       <div class="sb-lab">Shape <button class="sb-mini" data-act="aspAll">Use on all slides</button></div>
       <div class="sb-seg">${Object.keys(ASPECTS).map((a) => `<button data-asp="${a}" class="${(s.aspect || 'orig') === a ? 'on' : ''}">${a === 'orig' ? 'Original' : a}</button>`).join('')}</div>
+      ${s.type !== 'hook' ? `<div class="sb-det sb-crop"><div class="sb-lab" style="margin-top:0">Crop ${s.type === 'full' ? 'image' : 'excerpt'}</div>
+        ${rng('crop_t', 'Top', 0, 0.45, 0.005, (s.crop || {}).t || 0, pct)}${rng('crop_b', 'Bottom', 0, 0.45, 0.005, (s.crop || {}).b || 0, pct)}
+        ${rng('crop_l', 'Left', 0, 0.3, 0.005, (s.crop || {}).l || 0, pct)}${rng('crop_r', 'Right', 0, 0.3, 0.005, (s.crop || {}).r || 0, pct)}
+        <div class="sb-row" style="margin-top:8px"><button class="sb-mini" data-act="cropReset">Reset crop</button></div>
+      </div>` : ''}
       <details class="sb-det" data-sec="imgs" ${isOpen('imgs')}><summary>Change images</summary>
         ${s.type !== 'full' ? `<div class="sb-lab">Photo</div>${pick('bg')}` : ''}
         ${s.type !== 'hook' ? `<div class="sb-lab">${s.type === 'full' ? 'Image' : 'Excerpt'}</div>${pick('card')}` : ''}
       </details>
-      ${s.type !== 'hook' ? `<details class="sb-det" data-sec="crop" ${isOpen('crop')}><summary>Crop ${s.type === 'full' ? 'image' : 'excerpt'}</summary>
-        ${rng('crop_t', 'Top', 0, 0.45, 0.005, (s.crop || {}).t || 0, pct)}${rng('crop_b', 'Bottom', 0, 0.45, 0.005, (s.crop || {}).b || 0, pct)}
-        ${rng('crop_l', 'Left', 0, 0.3, 0.005, (s.crop || {}).l || 0, pct)}${rng('crop_r', 'Right', 0, 0.3, 0.005, (s.crop || {}).r || 0, pct)}
-        <div class="sb-row" style="margin-top:8px"><button class="sb-mini" data-act="cropReset">Reset crop</button></div>
-      </details>` : ''}
       <details class="sb-det" data-sec="style" ${isOpen('style')}><summary>Text style · all slides</summary>
         ${rng('S_size', 'Text size', 0.035, 0.08, 0.001, style.size, (v) => Math.round(v * W) + 'px')}
         ${rng('S_weight', 'Weight', 450, 700, 5, style.weight, (v) => v)}
@@ -616,7 +616,7 @@
   //  AUTO LAYOUT — local excerpt trimming + Gemini picks the layout
   // =====================================================================
   let aiMsg = '';
-  const LS = { base: 'btk_ai_base', key: 'btk_ai_key', model: 'btk_ai_model', simple: 'btk_ai_simple' };
+  const LS = { base: 'btk_ai_base', key: 'btk_ai_key', model: 'btk_ai_model', simple: 'btk_ai_simple', think: 'btk_ai_think' };
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   function aiCfg() {
@@ -625,6 +625,7 @@
       key: lsGet(LS.key, ''),
       model: lsGet(LS.model, 'gemini-4-neon'),
       simple: lsGet(LS.simple, '0') === '1',
+      think: lsGet(LS.think, 'low'),
     };
   }
   function setAiMsg(t) { aiMsg = t; const el = document.getElementById('sbAi'); if (el) el.textContent = t; }
@@ -646,6 +647,7 @@
       generationConfig: { temperature, responseMimeType: 'application/json', ...(schema ? { responseSchema: schema } : {}) },
     };
     if (system) body.systemInstruction = { parts: [{ text: system }] };
+    if (c.think && c.think !== 'default') body.generationConfig.thinkingConfig = { thinkingLevel: c.think };
     let headers;
     if (c.simple) { url += '?key=' + encodeURIComponent(c.key); headers = { 'Content-Type': 'text/plain;charset=UTF-8' }; }
     else headers = { 'Content-Type': 'application/json', 'x-goog-api-key': c.key };
@@ -657,6 +659,11 @@
         : 'Could not reach the gateway — is it running, and does it allow this site (CORS)? Try “Simple request” in ⚙️ settings.');
     }
     const j = await r.json().catch(() => ({}));
+    if (!r.ok && r.status === 400 && body.generationConfig.thinkingConfig && /think/i.test(JSON.stringify(j))) {
+      // this model/gateway doesn't take a thinking level — remember that and retry without it
+      lsSet(LS.think, 'default');
+      return gemini({ parts, system, schema, temperature });
+    }
     if (!r.ok) throw new Error((j.error && j.error.message) || `Gateway error ${r.status}`);
     const cand = (j.candidates || [])[0];
     const text = ((cand && cand.content && cand.content.parts) || []).filter((p) => !p.thought && p.text).map((p) => p.text).join('');
@@ -690,7 +697,7 @@
       const t = Math.max(0, (minY - pad) / h), b = Math.max(0, (h - 1 - maxY - pad) / h);
       trim = { t: +t.toFixed(3), b: +b.toFixed(3), l: +l.toFixed(3), r: +r.toFixed(3) };
     }
-    const s2 = Math.min(1, 768 / Math.max(iw, ih));
+    const s2 = Math.min(1, 640 / Math.max(iw, ih));
     const c2 = document.createElement('canvas'); c2.width = Math.round(iw * s2); c2.height = Math.round(ih * s2);
     c2.getContext('2d').drawImage(im, 0, 0, c2.width, c2.height);
     let b64;
@@ -758,8 +765,13 @@ Rules:
         `Images (index, size, isExcerpt):\n` + info.map((x, i) => `#${i}: ${x.w}x${x.h}, isExcerpt=${x.isExcerpt}`).join('\n') +
         `\nThe hook renders in white at ~5.4% of the slide width per line and wraps at ~72% of the width: about ${Math.max(1, Math.ceil(hook.length / 28))} line(s), so the text block is roughly ${Math.max(1, Math.ceil(hook.length / 28)) * 6.4}% of the slide WIDTH tall. Return the slides in order.` }];
       info.forEach((x, i) => { parts.push({ text: `Image #${i}:` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: x.b64 } }); });
-      setAiMsg(`✨ Asking ${c.model} for a layout…`);
-      const out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA });
+      const t0 = Date.now();
+      const tick = setInterval(() => setAiMsg(`✨ ${c.model} is laying out the slides… ${Math.round((Date.now() - t0) / 1000)}s`), 1000);
+      setAiMsg(`✨ ${c.model} is laying out the slides… 0s`);
+      let out;
+      try { out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA }); }
+      finally { clearInterval(tick); }
+      var took = Math.round((Date.now() - t0) / 1000);
       if (edImgs.join('|') !== imgsAtStart.join('|')) throw new Error('Images changed while laying out — tap Auto layout again');
 
       // validate + fill in
@@ -794,7 +806,7 @@ Rules:
       if (!slides.length) throw new Error('No slides came back');
       plan = slides; sel = 0;
       dirtyBuild = built.length > 0;
-      setAiMsg(`✨ Laid out ${plan.length} slide${plan.length > 1 ? 's' : ''} — tweak anything, then Build.`);
+      setAiMsg(`✨ Laid out ${plan.length} slide${plan.length > 1 ? 's' : ''} in ${took}s — tweak anything, then Build.`);
       draw();
     } catch (e) {
       setAiMsg('Auto layout: ' + e.message);
@@ -814,6 +826,7 @@ Rules:
   <div class="sb-lab">Gateway base URL</div><input class="sb-in" id="aiBase" value="${escA(c.base)}" placeholder="http://127.0.0.1:2048/v1beta">
   <div class="sb-lab">API key</div><input class="sb-in" id="aiKey" type="password" value="${escA(c.key)}" autocomplete="off">
   <div class="sb-lab">Model</div><input class="sb-in" id="aiModel" value="${escA(c.model)}" placeholder="gemini-4-neon">
+  <div class="sb-lab">Thinking</div><select class="sb-in" id="aiThink">${[['low', 'Low — fastest (recommended for layouts)'], ['medium', 'Medium'], ['high', 'High — slowest'], ['default', 'Model default']].map(([v, l]) => `<option value="${v}" ${c.think === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
   <label class="sb-note" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="aiSimple" ${c.simple ? 'checked' : ''}> Simple request — key in the URL, plain-text body (skips the CORS preflight; only if your gateway accepts it)</label>
   <div id="aiWarn"></div>
   <div class="tt-log" id="aiLog"></div>
@@ -828,6 +841,7 @@ Rules:
       lsSet(LS.key, $('aiKey').value.trim());
       lsSet(LS.model, $('aiModel').value.trim() || 'gemini-4-neon');
       lsSet(LS.simple, $('aiSimple').checked ? '1' : '0');
+      lsSet(LS.think, $('aiThink').value);
     };
     ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
     $('aiSave').onclick = () => { save(); ov.remove(); toast('AI settings saved'); };
