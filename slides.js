@@ -48,6 +48,13 @@
 .sb-btns{display:flex;gap:8px;margin-top:14px}
 .sb-btns .sv-btn{flex:1}
 .sb-note{font-size:.72rem;color:var(--txt3);margin-top:8px;line-height:1.4}
+.sb-top{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.sb-auto{flex:1;border:0;border-radius:10px;padding:10px 12px;font:700 .82rem 'DM Sans',sans-serif;color:#fff;background:linear-gradient(135deg,#6366f1,#c26d84);cursor:pointer}
+.sb-auto:disabled{opacity:.6;cursor:default}
+.sb-gear{border:1px solid var(--border);background:var(--white);border-radius:10px;width:40px;height:40px;cursor:pointer;font-size:1rem}
+.sb-ai{font-size:.74rem;color:var(--txt2);margin:-4px 0 10px;min-height:1em}
+.sb-in{width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;font:.85rem 'DM Sans',sans-serif;background:var(--white);color:var(--txt)}
+.sb-warn{font-size:.74rem;color:#b45309;background:#fef3c7;border-radius:8px;padding:8px;margin-top:8px;line-height:1.4}
 .sb-sent{display:inline-block;font-size:.7rem;font-weight:600;padding:3px 8px;border-radius:20px;background:var(--posted-bg);color:var(--posted);margin-left:6px}
 .tt-ov{position:fixed;inset:0;background:rgba(26,24,21,.45);z-index:300;display:flex;align-items:flex-end;justify-content:center}
 .tt-md{width:100%;max-width:520px;max-height:90vh;overflow:auto;background:var(--bg-card);border-radius:18px 18px 0 0;padding:20px;box-shadow:0 -8px 40px rgba(0,0,0,.15)}
@@ -119,7 +126,15 @@
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const wsp = o.size * 0.015;
-    const lines = wrapText(ctx, text, o.wrapW, wsp);
+    // balanced wrap: keep the greedy line count, but shrink the width until the
+    // lines are as even as possible (avoids a lonely last word)
+    let lines = wrapText(ctx, text, o.wrapW, wsp);
+    const nl = lines.length;
+    if (nl > 1 && !String(text).includes('\n')) {
+      let lo = o.wrapW * 0.5, hi = o.wrapW;
+      for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (wrapText(ctx, text, mid, wsp).length > nl) lo = mid; else hi = mid; }
+      lines = wrapText(ctx, text, hi, wsp);
+    }
     const L = o.size * o.lineH;
     const total = L * lines.length;
     const top = o.anchor === 'bottom' ? o.y - total : o.y - total / 2;
@@ -144,6 +159,7 @@
   }
 
   // ---------- slide rendering ----------
+  const escA = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clampIdx = (i, imgs) => Math.max(0, Math.min(imgs.length - 1, i | 0));
 
   const ASPECTS = { orig: null, '9:16': 16 / 9, '3:4': 4 / 3, '4:5': 5 / 4, '1:1': 1 };
@@ -224,7 +240,9 @@
     tiktok = post.tiktok || null;
     sel = 0;
     dirtyBuild = false;
+    aiMsg = '';
     draw();
+    if (!cfg && edImgs.length && aiCfg().key) autoLayout(true);
   }
 
   // Extra fields doSavePost() must keep, so saving never wipes them.
@@ -255,6 +273,8 @@
     const sentPill = tiktok && tiktok.sentAt ? `<span class="sb-sent">Sent to TikTok ${new Date(tiktok.sentAt).toLocaleDateString()}</span>` : '';
 
     el.innerHTML = `<div class="sb-wrap">
+  <div class="sb-top"><button class="sb-auto" id="sbAuto">&#10024; Auto layout</button><button class="sb-gear" id="sbGear" title="AI settings">&#9881;&#65039;</button></div>
+  <div class="sb-ai" id="sbAi">${esc(aiMsg)}</div>
   <div class="sb-strip" id="sbStrip">${plan.map((_, i) => `<div class="sb-th ${i === sel ? 'on' : ''}" data-sel="${i}"><span>${i + 1}</span><canvas></canvas></div>`).join('')}<button class="sb-add" id="sbAdd" title="Add slide">+</button></div>
   <div class="sb-main">
     <div class="sb-prev"><canvas id="sbPrev"></canvas></div>
@@ -284,7 +304,7 @@
       <div class="sb-lab" style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">Text style · all slides <button class="sb-mini" data-act="resetStyle">Reset</button></div>
       ${rng('S_size', 'Text size', 0.035, 0.08, 0.001, style.size, (v) => Math.round(v * W) + 'px')}
       ${rng('S_weight', 'Weight', 450, 700, 5, style.weight, (v) => v)}
-      ${rng('S_outline', 'Outline', 0, 0.08, 0.002, style.outline, (v) => (v * style.size * W).toFixed(1) + 'px')}
+      ${rng('S_outline', 'Outline', 0, 0.14, 0.002, style.outline, (v) => (v * style.size * W).toFixed(1) + 'px')}
       ${rng('S_wrap', 'Line width', 0.5, 0.92, 0.01, style.wrap, pct)}
     </div>
   </div>
@@ -374,6 +394,8 @@
       changed(true);
     }));
     el.querySelector('#sbBuild').onclick = build;
+    el.querySelector('#sbAuto').onclick = () => autoLayout(false);
+    el.querySelector('#sbGear').onclick = openSettings;
     el.querySelector('#sbSend').onclick = openSend;
   }
 
@@ -515,6 +537,232 @@
     const max = edImgs.length - 1;
     plan.forEach((s) => { if (s.bg > max) s.bg = 0; if (s.card != null && s.card > max) s.card = max; });
     changed(true);
+  }
+
+  // =====================================================================
+  //  AUTO LAYOUT — local excerpt trimming + Gemini picks the layout
+  // =====================================================================
+  let aiMsg = '';
+  const LS = { base: 'btk_ai_base', key: 'btk_ai_key', model: 'btk_ai_model', simple: 'btk_ai_simple' };
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  function aiCfg() {
+    return {
+      base: lsGet(LS.base, 'http://127.0.0.1:2048/v1beta'),
+      key: lsGet(LS.key, ''),
+      model: lsGet(LS.model, 'gemini-4-neon'),
+      simple: lsGet(LS.simple, '0') === '1',
+    };
+  }
+  function setAiMsg(t) { aiMsg = t; const el = document.getElementById('sbAi'); if (el) el.textContent = t; }
+
+  // https pages can call http://127.0.0.1 / localhost, but not other http addresses.
+  function mixedContentRisk(base) {
+    try {
+      const u = new URL(base);
+      return location.protocol === 'https:' && u.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+    } catch (e) { return false; }
+  }
+
+  async function gemini({ parts, system, schema, temperature = 0.2 }) {
+    const c = aiCfg();
+    if (!c.key) throw new Error('Add your API key in ⚙️ settings first');
+    let url = `${c.base.replace(/\/+$/, '')}/models/${encodeURIComponent(c.model)}:generateContent`;
+    const body = {
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature, responseMimeType: 'application/json', ...(schema ? { responseSchema: schema } : {}) },
+    };
+    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    let headers;
+    if (c.simple) { url += '?key=' + encodeURIComponent(c.key); headers = { 'Content-Type': 'text/plain;charset=UTF-8' }; }
+    else headers = { 'Content-Type': 'application/json', 'x-goog-api-key': c.key };
+    let r;
+    try { r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) }); }
+    catch (e) {
+      throw new Error(mixedContentRisk(c.base)
+        ? 'The browser blocked the call (http address from an https page). Use 127.0.0.1 on this computer, or serve the gateway over https.'
+        : 'Could not reach the gateway — is it running, and does it allow this site (CORS)? Try “Simple request” in ⚙️ settings.');
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && j.error.message) || `Gateway error ${r.status}`);
+    const cand = (j.candidates || [])[0];
+    const text = ((cand && cand.content && cand.content.parts) || []).filter((p) => !p.thought && p.text).map((p) => p.text).join('');
+    if (!text) throw new Error('Empty reply' + (cand && cand.finishReason ? ` (${cand.finishReason})` : ''));
+    try { return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); }
+    catch (e) { throw new Error('The reply wasn’t valid JSON'); }
+  }
+
+  // Look at an image locally: is it an excerpt page (mostly white)? where is
+  // the ink? Also returns a small JPEG for the model.
+  async function analyzeImage(src) {
+    const im = await loadImg(src);
+    const iw = im.naturalWidth, ih = im.naturalHeight;
+    const sc = Math.min(1, 320 / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * sc)), h = Math.max(1, Math.round(ih * sc));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    let white = 0, minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+      const i = (y * w + xx) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      if (mn > 232) { white++; continue; }
+      if (mn < 205 || mx - mn > 22) { if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
+    const whiteFrac = white / (w * h);
+    let trim = null;
+    if (maxX > minX && maxY > minY) {
+      const pad = 0.035 * w; // keep a little white margin like a real card
+      const l = Math.max(0, (minX - pad) / w), r = Math.max(0, (w - 1 - maxX - pad) / w);
+      const t = Math.max(0, (minY - pad) / h), b = Math.max(0, (h - 1 - maxY - pad) / h);
+      trim = { t: +t.toFixed(3), b: +b.toFixed(3), l: +l.toFixed(3), r: +r.toFixed(3) };
+    }
+    const s2 = Math.min(1, 768 / Math.max(iw, ih));
+    const c2 = document.createElement('canvas'); c2.width = Math.round(iw * s2); c2.height = Math.round(ih * s2);
+    c2.getContext('2d').drawImage(im, 0, 0, c2.width, c2.height);
+    let b64;
+    try { b64 = c2.toDataURL('image/jpeg', 0.8).split(',')[1]; }
+    catch (e) { throw new Error('The browser blocked reading an image (storage CORS)'); }
+    return { w: iw, h: ih, isExcerpt: whiteFrac > 0.45, whiteFrac: +whiteFrac.toFixed(2), trim, b64 };
+  }
+
+  const AI_SYSTEM = `You lay out TikTok photo-carousel slides for BookTok romance accounts. You never write or rewrite text; you only choose layout numbers.
+Formats the creator uses (follow them):
+- Slide 1 "hook": a mood photo with the hook text centered on it in white TikTok text.
+- Next slides "card": the SAME (or another) photo with one excerpt page placed on top as a centered card. The first card slide carries the short slideshow title on the card's top edge; later card slides have empty text.
+- "full": the excerpt page alone as the whole slide. Only use this when there is no photo at all.
+Rules:
+- Use photos (isExcerpt=false) as bg and excerpt pages (isExcerpt=true) as card. One card slide per excerpt, in the order given.
+- text: hook slide = the hook exactly; first card slide = the title exactly (may be empty); other card slides = "".
+- aspect: pick ONE value for every slide. Prefer "3:4" for most photos, "9:16" for tall photos where cropping to 3:4 would cut the subject; "orig" only if neither works.
+- panX/panY (0..1): which part of the photo stays when the aspect crops it. Keep faces and the couple fully in frame.
+- y (hook only, 0..1, vertical center of the text block): put the text where it covers no faces or eyes, on the calmest area, usually 0.42–0.62.
+- cardW (0.58–0.78): wide enough to read; taller excerpts get smaller widths so the card fits with breathing room. cardY (0.45–0.6): usually ~0.52, avoid covering faces when possible.
+- dim (0–0.3): 0 unless the photo is bright/busy behind the text or card.`;
+
+  const AI_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      slides: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            type: { type: 'STRING', enum: ['hook', 'card', 'full'] },
+            bg: { type: 'INTEGER' }, card: { type: 'INTEGER' }, text: { type: 'STRING' },
+            y: { type: 'NUMBER' }, aspect: { type: 'STRING', enum: ['orig', '9:16', '3:4', '4:5', '1:1'] },
+            panX: { type: 'NUMBER' }, panY: { type: 'NUMBER' },
+            cardW: { type: 'NUMBER' }, cardY: { type: 'NUMBER' }, dim: { type: 'NUMBER' },
+          },
+          required: ['type', 'text', 'aspect'],
+        },
+      },
+    },
+    required: ['slides'],
+  };
+
+  const clamp = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+  let aiBusy = false;
+  async function autoLayout(silentIfUnset) {
+    if (aiBusy || !edImgs.length) return;
+    const c = aiCfg();
+    if (!c.key) { if (!silentIfUnset) openSettings(); return; }
+    aiBusy = true;
+    const btn = document.getElementById('sbAuto'); if (btn) btn.disabled = true;
+    const field = (id, fb) => { const el = document.getElementById(id); return (el && el.value) || fb || ''; };
+    const hook = field('hookI', post.hook), title = field('slideI', post.slideshowTitle);
+    const imgsAtStart = edImgs.slice();
+    try {
+      setAiMsg('✨ Looking at your images…');
+      const info = [];
+      for (const src of imgsAtStart) info.push(await analyzeImage(src));
+      const photos = info.map((x, i) => (!x.isExcerpt ? i : -1)).filter((i) => i >= 0);
+      const excerpts = info.map((x, i) => (x.isExcerpt ? i : -1)).filter((i) => i >= 0);
+      const parts = [{ text:
+        `Hook: ${JSON.stringify(hook)}\nTitle: ${JSON.stringify(title)}\n` +
+        `Images (index, size, isExcerpt):\n` + info.map((x, i) => `#${i}: ${x.w}x${x.h}, isExcerpt=${x.isExcerpt}`).join('\n') +
+        `\nThe hook text renders at ~5.4% of the slide width per line, wrapping at ~72% width. Return the slides in order.` }];
+      info.forEach((x, i) => { parts.push({ text: `Image #${i}:` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: x.b64 } }); });
+      setAiMsg(`✨ Asking ${c.model} for a layout…`);
+      const out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA });
+      if (edImgs.join('|') !== imgsAtStart.join('|')) throw new Error('Images changed while laying out — tap Auto layout again');
+
+      // validate + fill in
+      const n = imgsAtStart.length;
+      const okIdx = (i, pool, d) => (Number.isInteger(i) && i >= 0 && i < n && (!pool.length || pool.includes(i)) ? i : d);
+      const firstPhoto = photos.length ? photos[0] : 0;
+      let slides = (out.slides || []).map((s) => {
+        const type = ['hook', 'card', 'full'].includes(s.type) ? s.type : 'card';
+        const base = { ...(type === 'card' ? DEF_CARD : DEF_HOOK), type };
+        base.aspect = ['orig', '9:16', '3:4', '4:5', '1:1'].includes(s.aspect) ? s.aspect : 'orig';
+        base.panX = clamp(s.panX, 0, 1, 0.5); base.panY = clamp(s.panY, 0, 1, 0.5);
+        base.dim = clamp(s.dim, 0, 0.4, 0);
+        if (type !== 'full') base.bg = okIdx(s.bg, photos, firstPhoto);
+        if (type !== 'hook') {
+          base.card = okIdx(s.card, excerpts, excerpts[0] != null ? excerpts[0] : Math.min(1, n - 1));
+          if (type === 'card' && info[base.card] && info[base.card].trim) base.crop = info[base.card].trim;
+        }
+        if (type === 'hook') base.y = clamp(s.y, 0.12, 0.88, 0.52);
+        if (type === 'card') { base.cardW = clamp(s.cardW, 0.5, 0.85, 0.68); base.cardY = clamp(s.cardY, 0.3, 0.7, 0.53); }
+        base.text = type === 'full' ? '' : String(s.text || '');
+        return base;
+      });
+      // never trust rewritten text: hook slide gets the hook verbatim, first card the title
+      let firstCard = true;
+      slides.forEach((s) => {
+        if (s.type === 'hook') s.text = hook;
+        else if (s.type === 'card') { s.text = firstCard ? title : ''; firstCard = false; }
+      });
+      // make sure every excerpt is used
+      for (const e of excerpts) if (!slides.some((s) => s.card === e && s.type !== 'hook')) slides.push({ ...DEF_CARD, bg: firstPhoto, card: e, text: '', aspect: (slides[0] || {}).aspect || 'orig', crop: info[e].trim });
+      if (!slides.length) throw new Error('No slides came back');
+      plan = slides; sel = 0;
+      dirtyBuild = built.length > 0;
+      setAiMsg(`✨ Laid out ${plan.length} slide${plan.length > 1 ? 's' : ''} — tweak anything, then Build.`);
+      draw();
+    } catch (e) {
+      setAiMsg('Auto layout: ' + e.message);
+    } finally {
+      aiBusy = false;
+      const b = document.getElementById('sbAuto'); if (b) b.disabled = false;
+    }
+  }
+
+  function openSettings() {
+    const c = aiCfg();
+    const ov = document.createElement('div');
+    ov.className = 'tt-ov';
+    ov.innerHTML = `<div class="tt-md">
+  <h3>AI settings</h3>
+  <div class="sb-note" style="margin-top:0">Saved on this device only.</div>
+  <div class="sb-lab">Gateway base URL</div><input class="sb-in" id="aiBase" value="${escA(c.base)}" placeholder="http://127.0.0.1:2048/v1beta">
+  <div class="sb-lab">API key</div><input class="sb-in" id="aiKey" type="password" value="${escA(c.key)}" autocomplete="off">
+  <div class="sb-lab">Model</div><input class="sb-in" id="aiModel" value="${escA(c.model)}" placeholder="gemini-4-neon">
+  <label class="sb-note" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="aiSimple" ${c.simple ? 'checked' : ''}> Simple request — key in the URL, plain-text body (skips the CORS preflight; only if your gateway accepts it)</label>
+  <div id="aiWarn"></div>
+  <div class="tt-log" id="aiLog"></div>
+  <div class="sb-btns"><button class="sv-btn out" id="aiTest">Test connection</button><button class="sv-btn pri" id="aiSave">Save</button></div>
+</div>`;
+    document.body.appendChild(ov);
+    const $ = (id) => ov.querySelector('#' + id);
+    const warn = () => { $('aiWarn').innerHTML = mixedContentRisk($('aiBase').value) ? '<div class="sb-warn">Browsers block an https page from calling a plain-http address other than 127.0.0.1/localhost. From another device, serve the gateway over https.</div>' : ''; };
+    $('aiBase').oninput = warn; warn();
+    const save = () => {
+      lsSet(LS.base, $('aiBase').value.trim() || 'http://127.0.0.1:2048/v1beta');
+      lsSet(LS.key, $('aiKey').value.trim());
+      lsSet(LS.model, $('aiModel').value.trim() || 'gemini-4-neon');
+      lsSet(LS.simple, $('aiSimple').checked ? '1' : '0');
+    };
+    ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+    $('aiSave').onclick = () => { save(); ov.remove(); toast('AI settings saved'); };
+    $('aiTest').onclick = async () => {
+      save(); $('aiLog').textContent = 'Testing…';
+      try {
+        const r = await gemini({ parts: [{ text: 'Reply with {"ok":true}' }], schema: { type: 'OBJECT', properties: { ok: { type: 'BOOLEAN' } }, required: ['ok'] } });
+        $('aiLog').textContent = r && r.ok ? 'Connected ✓' : 'Got a reply, but not the expected one: ' + JSON.stringify(r).slice(0, 120);
+      } catch (e) { $('aiLog').textContent = 'Error: ' + e.message; }
+    };
   }
 
   window.SlideBuilder = { mount, refresh, saveFields, renderSlide, drawTikTokText };
