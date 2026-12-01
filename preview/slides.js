@@ -582,6 +582,8 @@
     const aid = curAuthor.id;
     const capEl = document.getElementById('capI'), tagEl = document.getElementById('tagI');
     const caption = [capEl ? capEl.value.trim() : '', tagEl ? tagEl.value.trim() : ''].filter(Boolean).join('\n\n');
+    const titleEl = document.getElementById('slideI');
+    const title = (titleEl ? titleEl.value : post.slideshowTitle || '').trim().slice(0, 90);
 
     const ov = document.createElement('div');
     ov.className = 'tt-ov';
@@ -593,6 +595,8 @@
   <div class="sb-row" style="margin-top:6px"><button class="sb-mini" id="ttConnect">+ Connect another TikTok account</button></div>
   <div class="sb-lab">Slides</div>
   <div class="tt-thumbs">${built.map((u) => `<img src="${u}">`).join('')}</div>
+  <div class="sb-lab">Title <b id="ttTitleN"></b></div>
+  <input class="sb-in" id="ttTitle" maxlength="90" value="${escA(title)}" placeholder="Optional — TikTok’s photo title (max 90)">
   <div class="sb-lab">Caption + hashtags</div>
   <textarea class="sb-ta" id="ttCap" style="min-height:110px" maxlength="4000">${esc(caption)}</textarea>
   <div class="tt-log" id="ttLog"></div>
@@ -603,6 +607,9 @@
     ov.onclick = (e) => { if (e.target === ov) close(); };
     ov.querySelector('#ttCancel').onclick = close;
     const log = (t) => { ov.querySelector('#ttLog').textContent = t; };
+    const tIn = ov.querySelector('#ttTitle'), tN = ov.querySelector('#ttTitleN');
+    const tCount = () => { tN.textContent = `${tIn.value.length}/90`; };
+    tIn.oninput = tCount; tCount();
     const selEl = ov.querySelector('#ttAcct');
 
     let mapped = null;
@@ -638,7 +645,7 @@
         const name = selEl.options[selEl.selectedIndex].text;
         await db.ref(`users/${user.uid}/tiktokMap/${aid}`).set({ openId, displayName: name });
         log('Sending to TikTok…');
-        const { publishId } = await call('tiktokSendPhotos', { openId, images: built, description: ov.querySelector('#ttCap').value });
+        const { publishId } = await call('tiktokSendPhotos', { openId, images: built, title: tIn.value.trim().slice(0, 90), description: ov.querySelector('#ttCap').value });
         tiktok = { publishId, openId, sentAt: Date.now(), status: 'PROCESSING' };
         await db.ref(`users/${user.uid}/posts/${aid}/${curPostId}/tiktok`).set(tiktok);
         if (postsCache[curPostId]) postsCache[curPostId].tiktok = tiktok;
