@@ -13,7 +13,7 @@
   const FONT = 'TT Slides';
   const W = 1080; // output width for every slide
   const EMOJI_FONTS = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
-  const DEF_STYLE = { size: 0.054, weight: 575, outline: 0.08, lineH: 1.18, wrap: 0.72 };
+  const DEF_STYLE = { size: 0.0546, weight: 535, outline: 0.08, lineH: 1.13, wrap: 0.72 };
   const DEF_HOOK = { type: 'hook', bg: 0, text: '', y: 0.52, dim: 0 };
   const DEF_CARD = { type: 'card', bg: 0, card: 1, text: '', cardW: 0.68, cardY: 0.53, dim: 0 };
   const isEmojiWord = (w) => /\p{Extended_Pictographic}/u.test(w) && !/[\p{L}\p{N}]/u.test(w);
@@ -95,7 +95,7 @@
   const st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
-  const fontReady = Promise.all([300, 575, 900].map((w) => document.fonts.load(`${w} 40px "${FONT}"`))).catch(() => {});
+  const fontReady = Promise.all([300, 535, 900].map((w) => document.fonts.load(`${w} 40px "${FONT}"`))).catch(() => {});
 
   // ---------- image loading ----------
   const imgCache = new Map();
@@ -350,7 +350,7 @@
   </div>
   <div class="sb-btns">
     <button class="sv-btn out" id="sbBuild">${built.length ? 'Rebuild slides' : 'Build slides'}</button>
-    <button class="sv-btn pri" id="sbSend">Send to TikTok</button>
+    <button class="sv-btn pri" id="sbSend">${tiktok && tiktok.sentAt ? 'Send again' : 'Send to TikTok'}</button>
   </div>
   <div class="sb-note" id="sbNote">${built.length ? `${built.length} built slide${built.length > 1 ? 's' : ''} saved${dirtyBuild ? ' — you changed things since, rebuild before sending' : ''}.` : 'Build saves finished JPEGs to this post. Send puts them in the account’s TikTok inbox as a draft.'}${sentPill}</div>
 </div>`;
@@ -589,7 +589,7 @@
     ov.className = 'tt-ov';
     ov.innerHTML = `<div class="tt-md">
   <h3>Send to TikTok inbox</h3>
-  <div class="sb-note" style="margin-top:0">It arrives as a draft in the account’s TikTok inbox — add a sound and save or post from your phone.</div>
+  <div class="sb-note" style="margin-top:0">It arrives in the account’s TikTok inbox. <b>Add the sound when you first open it from the inbox notification</b> — TikTok locks a draft once it’s saved. Want a different sound later? Just send it again.</div>
   <div class="sb-lab">Account for ${esc(curAuthor.name)}</div>
   <select id="ttAcct"><option>Loading…</option></select>
   <div class="sb-row" style="margin-top:6px"><button class="sb-mini" id="ttConnect">+ Connect another TikTok account</button></div>
