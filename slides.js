@@ -771,7 +771,7 @@
     } catch (e) { return false; }
   }
 
-  async function gemini({ parts, system, schema, temperature = 0.2 }) {
+  async function gemini({ parts, system, schema, temperature = 0.2, attempt = 0 }) {
     const c = aiCfg();
     if (!c.key) throw new Error('Add your API key in ⚙️ settings first');
     let url = `${c.base.replace(/\/+$/, '')}/models/${encodeURIComponent(c.model)}:generateContent`;
@@ -795,9 +795,15 @@
     if (!r.ok && r.status === 400 && body.generationConfig.thinkingConfig && /think/i.test(JSON.stringify(j))) {
       // this model/gateway doesn't take a thinking level — remember that and retry without it
       lsSet(LS.think, 'default');
-      return gemini({ parts, system, schema, temperature });
+      return gemini({ parts, system, schema, temperature, attempt });
     }
-    if (!r.ok) throw new Error((j.error && j.error.message) || `Gateway error ${r.status}`);
+    const busy = !r.ok && ([429, 500, 502, 503, 504].includes(r.status) || /high demand|overloaded|unavailable|try again/i.test((j.error && j.error.message) || ''));
+    if (busy && attempt < 4) {
+      // Google's "high demand" / overloaded replies are usually brief — wait and try again
+      await new Promise((res) => setTimeout(res, [3000, 8000, 15000, 25000][attempt]));
+      return gemini({ parts, system, schema, temperature, attempt: attempt + 1 });
+    }
+    if (!r.ok) throw new Error(((j.error && j.error.message) || `Gateway error ${r.status}`) + (busy ? ' (tried 5 times)' : ''));
     const cand = (j.candidates || [])[0];
     const text = ((cand && cand.content && cand.content.parts) || []).filter((p) => !p.thought && p.text).map((p) => p.text).join('');
     if (!text) throw new Error('Empty reply' + (cand && cand.finishReason ? ` (${cand.finishReason})` : ''));
