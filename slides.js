@@ -275,7 +275,7 @@
     if (!imgs.length) return [];
     const field = (id, fb) => { const el = document.getElementById(id); return (el && el.value) || fb || ''; };
     const out = [{ ...DEF_HOOK, text: field('hookI', p.hook) }];
-    for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_CARD, card: i, text: i === 1 ? (field('hook2I', p.hook2) || field('slideI', p.slideshowTitle)) : '' });
+    for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_CARD, card: i, text: i === 1 ? field('hook2I', p.hook2) : '' });
     return out;
   }
 
@@ -899,7 +899,7 @@ Rules:
   let aiBusy = false;
   // Ask the model for a layout of one post's images. Pure: no editor state.
   async function computeLayout({ imgs, hook, hook2 = '', title, onMsg = () => {} }) {
-    const text2 = String(hook2 || '').trim() ? hook2 : title;
+    const text2 = String(hook2 || '').trim() ? hook2 : '';
     const c = aiCfg();
     onMsg('✨ Looking at the images…');
     const info = [];
@@ -961,7 +961,7 @@ Rules:
 
   // Layout without AI: hook on the first photo, each excerpt on it (trimmed).
   async function basicLayout({ imgs, hook, hook2 = '', title }) {
-    const text2 = String(hook2 || '').trim() ? hook2 : title;
+    const text2 = String(hook2 || '').trim() ? hook2 : '';
     const info = [];
     for (const src of imgs) { try { info.push(await analyzeImage(src)); } catch (e) { info.push({ isExcerpt: false }); } }
     const photos = info.map((x, i) => (!x.isExcerpt ? i : -1)).filter((i) => i >= 0);
