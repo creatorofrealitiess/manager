@@ -1042,11 +1042,13 @@ Rules:
   const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const authorOf = (aid) => (typeof AUTHORS !== 'undefined' ? AUTHORS.find((a) => a.id === aid) : null) || { id: aid, name: aid };
 
-  function readyPosts(from, to, includeUndated) {
+  function readyPosts(from, to, includeUndated, only = {}) {
     const out = [];
+    const statuses = only.statuses || ['ready'];
     for (const [aid, posts] of Object.entries(allPosts || {})) {
+      if (only.aid && aid !== only.aid) continue;
       for (const [pid, p] of Object.entries(posts || {})) {
-        if (!p || p.status !== 'ready') continue;
+        if (!p || !statuses.includes(p.status || 'draft')) continue;
         const d = p.scheduledDate || '';
         if (d ? (d < from || d > to) : !includeUndated) continue;
         out.push({ aid, pid, p });
@@ -1066,15 +1068,17 @@ Rules:
   const isStale = (p) => !!(p.builtImages && p.slideCfg && p.builtHash && buildHash(p.slideCfg.plan, p.slideCfg.style, p.images) !== p.builtHash);
 
   let batchStop = false;
-  async function openBatch() {
+  // opts (from the Posts board): { from, to, aid, statuses, title, intro }
+  async function openBatch(opts) {
     if (!user) return;
+    const o = opts && opts.from ? opts : {};
     const today = new Date(); const wk = new Date(Date.now() + 6 * 864e5);
     const ov = document.createElement('div');
     ov.className = 'tt-ov';
     ov.innerHTML = `<div class="tt-md bt-md">
-  <h3>&#128640; Prepare &amp; send</h3>
-  <div class="sb-note" style="margin-top:0">Takes your <b>Ready</b> posts, lays out and builds the slides, then (optionally) sends each one to its account’s TikTok inbox. Review anything by tapping it.</div>
-  <div class="bt-range"><label>From <input type="date" id="btFrom" class="sb-in" value="${ymd(today)}"></label><label>To <input type="date" id="btTo" class="sb-in" value="${ymd(wk)}"></label></div>
+  <h3>${o.title ? esc(o.title) : '&#128640; Prepare &amp; send'}</h3>
+  <div class="sb-note" style="margin-top:0">${o.intro ? esc(o.intro) : 'Takes your <b>Ready</b> posts, lays out and builds the slides, then (optionally) sends each one to its account’s TikTok inbox. Review anything by tapping it.'}</div>
+  <div class="bt-range"><label>From <input type="date" id="btFrom" class="sb-in" value="${o.from || ymd(today)}"></label><label>To <input type="date" id="btTo" class="sb-in" value="${o.to || ymd(wk)}"></label></div>
   <label class="bt-opt"><input type="checkbox" id="btUndated"> Include ready posts with no date</label>
   <label class="bt-opt"><input type="checkbox" id="btRelayout"> Redo the layout even if a post already has one</label>
   <label class="bt-opt"><input type="checkbox" id="btSend" checked> Send to TikTok after building</label>
@@ -1128,7 +1132,7 @@ Rules:
       if (nel) { nel.querySelector('.bt-ck').onchange = (e) => { r.on = e.target.checked; }; nel.querySelector('.bt-main').onclick = () => { if (running) return; ov.remove(); showEd(r.pid, r.aid); }; }
     }
     function load() {
-      rows = readyPosts($('btFrom').value || '0000', $('btTo').value || '9999', $('btUndated').checked)
+      rows = readyPosts($('btFrom').value || '0000', $('btTo').value || '9999', $('btUndated').checked, { aid: o.aid, statuses: o.statuses })
         .map((x) => ({ ...x, on: !(x.p.tiktok && x.p.tiktok.sentAt), msg: '' }));
       paint();
     }
@@ -1206,7 +1210,7 @@ Rules:
     if (!hd || hd.querySelector('.bt-open')) return;
     const b = document.createElement('button');
     b.className = 'bt-open'; b.innerHTML = '&#128640; Prepare &amp; send';
-    b.onclick = openBatch;
+    b.onclick = () => openBatch();
     hd.appendChild(b);
   }
   if (typeof window.renderAcc === 'function') {
@@ -1215,5 +1219,5 @@ Rules:
     addBatchButton();
   }
 
-  window.SlideBuilder = { mount, refresh, saveFields, renderSlide, drawTikTokText };
+  window.SlideBuilder = { mount, refresh, saveFields, renderSlide, drawTikTokText, sendPost, sentLast24h, isStale, openBatch };
 })();

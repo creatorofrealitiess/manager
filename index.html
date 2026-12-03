@@ -384,7 +384,7 @@ body{font-family:'DM Sans',-apple-system,sans-serif;background:var(--bg);color:v
   <button class="fab" id="fab" onclick="newPost()">+</button>
   <div class="btabs" id="btabs">
     <div class="tab-i active" onclick="swTab('accounts')"><div class="tab-ic">📲</div><div class="tab-lb">Accounts</div></div>
-    <div class="tab-i" onclick="swTab('calendar')"><div class="tab-ic">🗓</div><div class="tab-lb">Calendar</div></div>
+    <div class="tab-i" onclick="swTab('calendar')"><div class="tab-ic">📬</div><div class="tab-lb">Posts</div></div>
     <div class="tab-i" onclick="swTab('tasks')"><div class="tab-ic">📋</div><div class="tab-lb">Tasks</div></div>
     <div class="tab-i" onclick="swTab('taskcal')"><div class="tab-ic">📝</div><div class="tab-lb">Agenda</div></div>
   </div>
@@ -647,19 +647,7 @@ function renderAcc(){const el=document.getElementById('pgAcc');const grp={};AUTH
 async function uploadPfp(aid,file){if(!file||!user)return;const dataUrl=await toDataUrl(file);try{const url=await uploadToStorage(`users/${user.uid}/profilePics/${aid}.jpg`,dataUrl);await db.ref(`users/${user.uid}/profilePics/${aid}`).set(url);toast('Profile pic updated!')}catch(e){toast('Error: '+e.message)}}
 
 // CALENDAR
-function renderCal(){const el=document.getElementById('pgCal');const mos=['January','February','March','April','May','June','July','August','September','October','November','December'];const dys=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const sched=[];for(const[aid,posts]of Object.entries(allPosts)){const a=AUTHORS.find(x=>x.id===aid);if(!a)continue;for(const[pid,p]of Object.entries(posts)){if(p.scheduledDate)sched.push({...p,authorId:aid,pid,authorName:a.name,project:a.project})}}
-const fd=new Date(calYr,calMo,1).getDay(),dim=new Date(calYr,calMo+1,0).getDate(),pd=new Date(calYr,calMo,0).getDate(),today=new Date();
-let fh=`<div class="cal-filter"><div class="cal-chip ${calFilt==='all'?'active':''}" onclick="setCF('all')">All</div>`;AUTHORS.forEach(a=>{fh+=`<div class="cal-chip ${calFilt===a.id?'active':''}" onclick="setCF('${a.id}')">${a.name}</div>`});fh+='</div>';
-let cdh='',dc=1,nc=1;const tc=Math.ceil((fd+dim)/7)*7;
-for(let i=0;i<tc;i++){let dn,oth=false,ds='';if(i<fd){dn=pd-fd+i+1;oth=true;const pm=calMo===0?11:calMo-1,py=calMo===0?calYr-1:calYr;ds=`${py}-${String(pm+1).padStart(2,'0')}-${String(dn).padStart(2,'0')}`}else if(dc>dim){dn=nc++;oth=true;const nm=calMo===11?0:calMo+1,ny=calMo===11?calYr+1:calYr;ds=`${ny}-${String(nm+1).padStart(2,'0')}-${String(dn).padStart(2,'0')}`}else{dn=dc++;ds=`${calYr}-${String(calMo+1).padStart(2,'0')}-${String(dn).padStart(2,'0')}`}
-const ist=!oth&&dn===today.getDate()&&calMo===today.getMonth()&&calYr===today.getFullYear();
-const dp=sched.filter(p=>p.scheduledDate===ds&&(calFilt==='all'||p.authorId===calFilt));
-let itemsH='';
-if(calFilt==='all'){dp.forEach(p=>{itemsH+=`<div class="cal-item proj-${p.project.toLowerCase()}" onclick="event.stopPropagation();showEd('${p.pid}','${p.authorId}')">${p.authorName}</div>`})}else{dp.forEach(p=>{const thumb=p.images&&p.images[0]?`<img class="cal-thumb" src="${p.images[0]}" alt="">`:''
-itemsH+=`<div class="cal-item proj-${p.project.toLowerCase()}" onclick="event.stopPropagation();showEd('${p.pid}','${p.authorId}')">${thumb}<span style="overflow:hidden;text-overflow:ellipsis">${esc(p.hook||'Post')}</span></div>`})}
-cdh+=`<div class="cal-day ${oth?'oth':''} ${ist?'today':''}"><div class="cal-dn">${dn}</div>${itemsH}</div>`}
-el.innerHTML=`<div class="sec-hd"><div class="sec-t">Calendar</div></div>${fh}<div class="cal-hd"><div class="cal-nav"><button class="cal-nb" onclick="chMo(-1)">&#8249;</button><div class="cal-mo">${mos[calMo]} ${calYr}</div><button class="cal-nb" onclick="chMo(1)">&#8250;</button></div><button class="cal-today" onclick="goTd()">Today</button></div><div class="cal-grid"><div class="cal-wk">${dys.map(d=>`<div class="cal-wd">${d}</div>`).join('')}</div><div class="cal-days">${cdh}</div></div><div class="cal-legend"><div class="leg-i"><div class="leg-d" style="background:var(--re)"></div>RE</div><div class="leg-i"><div class="leg-d" style="background:var(--dk)"></div>DK</div><div class="leg-i"><div class="leg-d" style="background:var(--pv)"></div>PV</div><div class="leg-i"><div class="leg-d" style="background:var(--babu)"></div>Babu</div></div>`}
+function renderCal(){if(window.PostBoard)PostBoard.render(document.getElementById('pgCal'))}
 function chMo(d){calMo+=d;if(calMo>11){calMo=0;calYr++}if(calMo<0){calMo=11;calYr--}renderCal()}
 function goTd(){const t=new Date();calMo=t.getMonth();calYr=t.getFullYear();renderCal()}
 function setCF(f){calFilt=f;renderCal()}
@@ -1114,6 +1102,7 @@ async function saveFollowerCount(aid,newCount){
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
 </script>
-<script src="slides.js?v=202612031524"></script>
+<script src="slides.js?v=202612031558"></script>
+<script src="board.js?v=202612031558"></script>
 </body>
 </html>
