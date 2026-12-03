@@ -782,7 +782,7 @@ g.innerHTML=posts.map(p=>`<div class="p-card" onclick="showEd('${p.id}')"><div c
 
 // EDITOR
 function renderEd(){const el=document.getElementById('pgEdit');const p=curPostId&&postsCache[curPostId]?postsCache[curPostId]:{};edImgs=[...(p.images||[])];selStatus=p.status||'draft';const st=(p.hashtags||'').split(/\s+/).filter(t=>t.startsWith('#'));
-el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div class="dropzone" id="dz" onclick="document.getElementById('fIn').click()"><div class="dz-icon">&#128194;</div><div class="dz-txt">Drop images, <b>browse</b>, or paste</div><input type="file" id="fIn" multiple accept="image/*" style="display:none" onchange="hFiles(this.files)"></div><div class="img-gal" id="imgG">${edImgs.map((img,i)=>imgH(img,i)).join('')}</div></div>
+el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div class="dropzone" id="dz" onclick="document.getElementById('fIn').click()"><div class="dz-icon">&#128194;</div><div class="dz-txt">Drop images, <b>browse</b>, or paste</div><input type="file" id="fIn" multiple accept="image/*" style="display:none" onchange="hFiles(this.files)"></div><div class="lnk-row" style="display:flex;gap:8px;margin-top:8px"><input id="lnkI" type="url" inputmode="url" autocomplete="off" placeholder="&#128279; Paste an image or Pinterest link&hellip;" onkeydown="if(event.key==='Enter'){event.preventDefault();addLinks()}" style="flex:1;min-width:0;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);color:inherit;font:inherit;font-size:.85rem"><button id="lnkB" onclick="addLinks()" style="padding:9px 16px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);color:inherit;font:inherit;font-size:.85rem;font-weight:600;cursor:pointer">Add</button></div><div class="img-gal" id="imgG">${edImgs.map((img,i)=>imgH(img,i)).join('')}</div></div>
 <div class="ed-sec"><div class="ed-lb">&#10024; TikTok Slides</div><div id="slBuilder"></div></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook &middot; line 1 <span style="font-weight:400;opacity:.6">(slide 1)</span></div><button class="cp-btn" id="hookSplit" onclick="splitHook()" style="display:${/\n/.test(p.hook||'')&&!(p.hook2||'').trim()?'':'none'}" title="Move everything after the first line break into line 2">Split &darr;</button><button class="cp-btn" onclick="cpF('hookI',this)">Copy</button></div><textarea class="ed-ta sm" id="hookI" placeholder="Opening hook..." oninput="hookSplitBtn()">${esc(p.hook||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook &middot; line 2 <span style="font-weight:400;opacity:.6">(slide 2 &mdash; leave empty for no text)</span></div><button class="cp-btn" onclick="cpF('hook2I',this)">Copy</button></div><textarea class="ed-ta sm" id="hook2I" placeholder="Second slide text..." oninput="hookSplitBtn()">${esc(p.hook2||'')}</textarea></div>
@@ -799,6 +799,28 @@ el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div 
 function imgH(s,i){return`<div class="img-it"><img src="${s}" alt="" crossorigin="anonymous"><button class="img-sv" onclick="event.stopPropagation();dlI(${i})" title="Save">&#8595;</button><button class="img-rm" onclick="event.stopPropagation();rmI(${i})" title="Remove">&#10005;</button></div>`}
 function refG(){const g=document.getElementById('imgG');if(g)g.innerHTML=edImgs.map((img,i)=>imgH(img,i)).join('');if(window.SlideBuilder)SlideBuilder.refresh()}
 async function hFiles(fs){for(const f of fs){if(!f||!f.type.startsWith('image/'))continue;try{const d=await toDataUrl(f);if(d&&typeof d==='string'&&d.startsWith('data:image/'))edImgs.push(d)}catch(e){console.warn('Image read failed:',e)}}refG()}
+// Add slide images from links (image URLs or Pinterest pins). Tries the link
+// directly; if the site blocks that, the server fetches it (fetchImageLink).
+async function linkToDataUrl(u){
+  const isPage=/pinterest\.[a-z.]+\/pin\/|\/\/pin\.it\//i.test(u);
+  if(!isPage){try{const r=await fetch(u,{mode:'cors',credentials:'omit'});if(r.ok){const b=await r.blob();if(b.type.startsWith('image/'))return await toDataUrl(b)}}catch(e){}}
+  const res=await firebase.functions().httpsCallable('fetchImageLink')({url:u});
+  return `data:${res.data.mime};base64,${res.data.b64}`;
+}
+async function addLinks(text){
+  const inp=document.getElementById('lnkI'),btn=document.getElementById('lnkB');
+  const links=String(text!=null?text:(inp?inp.value:'')).split(/\s+/).map(x=>x.trim()).filter(x=>/^https?:\/\//i.test(x));
+  if(!links.length){toast('Paste an image link first');return}
+  if(btn){btn.disabled=true;btn.textContent='Adding…'}
+  let ok=0;const errs=[];
+  for(const u of links){
+    try{const d=await linkToDataUrl(u);if(d&&d.startsWith('data:image/')){edImgs.push(d);ok++;refG()}else errs.push('not an image')}
+    catch(e){errs.push((e&&e.message)||'failed');console.warn('Link image failed:',u,e)}
+  }
+  if(btn){btn.disabled=false;btn.textContent='Add'}
+  if(inp&&!errs.length&&text==null)inp.value='';
+  toast(errs.length?(ok?`Added ${ok}, ${errs.length} failed: ${errs[0]}`:`Couldn't add: ${errs[0]}`):`Added ${ok} image${ok>1?'s':''}`);
+}
 function toDataUrl(f){return new Promise(r=>{const rd=new FileReader();rd.onload=()=>r(rd.result);rd.readAsDataURL(f)})}
 function rmI(i){edImgs.splice(i,1);refG()}
 async function dlI(i){
@@ -830,7 +852,12 @@ function setupPaste(){document.onpaste=async e=>{
       if(f)files.push(f);
     }
   }
-  if(!files.length)return;
+  if(!files.length){
+    const t=e.clipboardData.getData('text/plain')||'';
+    const tg=e.target,inField=tg&&(tg.tagName==='INPUT'||tg.tagName==='TEXTAREA'||tg.isContentEditable);
+    if(!inField&&document.getElementById('lnkI')&&/^\s*https?:\/\/\S+\s*$/.test(t)){e.preventDefault();addLinks(t.trim())}
+    return;
+  }
   e.preventDefault();
   // A single copy often exposes the same image in several formats (png + jpeg).
   // Keep just one per paste so pasting twice gives exactly two slides.
@@ -1087,6 +1114,6 @@ async function saveFollowerCount(aid,newCount){
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
 </script>
-<script src="slides.js?v=202612031237"></script>
+<script src="slides.js?v=202612031524"></script>
 </body>
 </html>
