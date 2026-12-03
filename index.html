@@ -784,7 +784,8 @@ g.innerHTML=posts.map(p=>`<div class="p-card" onclick="showEd('${p.id}')"><div c
 function renderEd(){const el=document.getElementById('pgEdit');const p=curPostId&&postsCache[curPostId]?postsCache[curPostId]:{};edImgs=[...(p.images||[])];selStatus=p.status||'draft';const st=(p.hashtags||'').split(/\s+/).filter(t=>t.startsWith('#'));
 el.innerHTML=`<div class="ed-sec"><div class="ed-lb">&#128247; Slides</div><div class="dropzone" id="dz" onclick="document.getElementById('fIn').click()"><div class="dz-icon">&#128194;</div><div class="dz-txt">Drop images, <b>browse</b>, or paste</div><input type="file" id="fIn" multiple accept="image/*" style="display:none" onchange="hFiles(this.files)"></div><div class="img-gal" id="imgG">${edImgs.map((img,i)=>imgH(img,i)).join('')}</div></div>
 <div class="ed-sec"><div class="ed-lb">&#10024; TikTok Slides</div><div id="slBuilder"></div></div>
-<div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook</div><button class="cp-btn" onclick="cpF('hookI',this)">Copy</button></div><textarea class="ed-ta sm" id="hookI" placeholder="Opening hook...">${esc(p.hook||'')}</textarea></div>
+<div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook &middot; line 1 <span style="font-weight:400;opacity:.6">(slide 1)</span></div><button class="cp-btn" id="hookSplit" onclick="splitHook()" style="display:${/\n/.test(p.hook||'')&&!(p.hook2||'').trim()?'':'none'}" title="Move everything after the first line break into line 2">Split &darr;</button><button class="cp-btn" onclick="cpF('hookI',this)">Copy</button></div><textarea class="ed-ta sm" id="hookI" placeholder="Opening hook..." oninput="hookSplitBtn()">${esc(p.hook||'')}</textarea></div>
+<div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#129693; Hook &middot; line 2 <span style="font-weight:400;opacity:.6">(slide 2 &mdash; leave empty to use the title)</span></div><button class="cp-btn" onclick="cpF('hook2I',this)">Copy</button></div><textarea class="ed-ta sm" id="hook2I" placeholder="Second slide text..." oninput="hookSplitBtn()">${esc(p.hook2||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#127910; Slideshow Title</div><button class="cp-btn" onclick="cpF('slideI',this)">Copy</button></div><textarea class="ed-ta sm" id="slideI" placeholder="Title shown on slideshow...">${esc(p.slideshowTitle||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0">&#128172; Caption</div><button class="cp-btn" onclick="cpF('capI',this)">Copy</button></div><textarea class="ed-ta lg" id="capI" placeholder="Full caption...">${esc(p.caption||'')}</textarea></div>
 <div class="ed-sec"><div class="ed-row"><div class="ed-lb" style="flex:1;margin:0"># Hashtags</div><button class="cp-btn" onclick="cpF('tagI',this)">Copy</button></div><textarea class="ed-ta sm" id="tagI" placeholder="#booktok #darkromance...">${esc(p.hashtags||'')}</textarea><div class="col-hd" onclick="togCol(this)" style="padding:6px 0"><div style="font-size:.72rem;font-weight:600;color:var(--txt3)">Suggested Tags</div><span class="arr">&#9660;</span></div><div class="col-bd"><div class="tag-bank">${HTAGS.map(t=>`<div class="tag-c ${st.includes(t)?'active':''}" onclick="togTag(this,'${t}')">${t}</div>`).join('')}</div></div></div>
@@ -848,7 +849,9 @@ function togTag(c,t){const inp=document.getElementById('tagI');const cur=inp.val
 function pSt(el,s){selStatus=s;document.querySelectorAll('.st-opt').forEach(o=>o.classList.remove('active'));el.classList.add('active')}
 function togCol(h){h.classList.toggle('open');h.nextElementSibling.classList.toggle('open')}
 function cpF(id,btn){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.value).then(()=>{btn.classList.add('copied');btn.textContent='Copied!';setTimeout(()=>{btn.classList.remove('copied');btn.textContent='Copy'},1500)})}
-function cpAll(){const h=document.getElementById('hookI')?.value||'',s=document.getElementById('slideI')?.value||'',c=document.getElementById('capI')?.value||'',t=document.getElementById('tagI')?.value||'';navigator.clipboard.writeText([h,s,c,t].filter(Boolean).join('\n\n')).then(()=>toast('Copied all fields'))}
+function hookSplitBtn(){const b=document.getElementById('hookSplit');if(!b)return;const h=document.getElementById('hookI')?.value||'',h2=document.getElementById('hook2I')?.value||'';b.style.display=/\n/.test(h.trim())&&!h2.trim()?'':'none'}
+function splitHook(){const a=document.getElementById('hookI'),b=document.getElementById('hook2I');if(!a||!b)return;const t=a.value.trim(),i=t.indexOf('\n');if(i<0)return;a.value=t.slice(0,i).trim();b.value=t.slice(i+1).trim();hookSplitBtn();toast('Split — save the post to keep it')}
+function cpAll(){const h=[document.getElementById('hookI')?.value||'',document.getElementById('hook2I')?.value||''].filter(Boolean).join('\n'),s=document.getElementById('slideI')?.value||'',c=document.getElementById('capI')?.value||'',t=document.getElementById('tagI')?.value||'';navigator.clipboard.writeText([h,s,c,t].filter(Boolean).join('\n\n')).then(()=>toast('Copied all fields'))}
 let savingPost=false,pendingPid=null;
 async function savePost(){
   if(!user||!curAuthor)return;
@@ -881,7 +884,7 @@ for(let i=0;i<edImgs.length;i++){
     catch(e){toast('Image '+(i+1)+' failed to upload — not saved');console.warn('Upload failed, dropping slide',i+1,e)}
   }else{finalImgs.push(img)}
 }
-const d={hook:document.getElementById('hookI')?.value||'',slideshowTitle:document.getElementById('slideI')?.value||'',caption:document.getElementById('capI')?.value||'',hashtags:document.getElementById('tagI')?.value||'',scheduledDate:document.getElementById('schD')?.value||'',scheduledTime:document.getElementById('schT')?.value||'',status:selStatus,notes:document.getElementById('notI')?.value||'',context:document.getElementById('ctxI')?.value||'',images:finalImgs,updatedAt:Date.now(),...(window.SlideBuilder?SlideBuilder.saveFields():{})};try{await db.ref(`users/${user.uid}/posts/${curAuthor.id}/${pid}`).set(d);postsCache[pid]=d;curPostId=pid;
+const d={hook:document.getElementById('hookI')?.value||'',hook2:document.getElementById('hook2I')?.value||'',slideshowTitle:document.getElementById('slideI')?.value||'',caption:document.getElementById('capI')?.value||'',hashtags:document.getElementById('tagI')?.value||'',scheduledDate:document.getElementById('schD')?.value||'',scheduledTime:document.getElementById('schT')?.value||'',status:selStatus,notes:document.getElementById('notI')?.value||'',context:document.getElementById('ctxI')?.value||'',images:finalImgs,updatedAt:Date.now(),...(window.SlideBuilder?SlideBuilder.saveFields():{})};try{await db.ref(`users/${user.uid}/posts/${curAuthor.id}/${pid}`).set(d);postsCache[pid]=d;curPostId=pid;
 if(selStatus==='posted'&&curAuthor&&d.scheduledDate){const an=curAuthor.name.toLowerCase();const mt=tasks.find(t=>t.category==='Post'&&!t.done&&!t.archived&&t.dueDate===d.scheduledDate&&t.text.toLowerCase().includes(an));if(mt){await db.ref(`users/${user.uid}/tasks2/${mt.id}`).update({done:true,archived:true});toast('Saved & task checked off!')}else{toast('Saved!')}}else{toast('Saved!')}
 goBack()}catch(e){toast('Error: '+e.message)}}
 async function delPost(){if(!user||!curAuthor||!curPostId)return;if(!confirm('Delete this post?'))return;try{
@@ -946,6 +949,7 @@ async function duplicatePost(authorId,pid,ev){
   }
   const copy={
     hook:src.hook||'',
+    hook2:src.hook2||'',
     slideshowTitle:src.slideshowTitle||'',
     caption:src.caption||'',
     hashtags:src.hashtags||'',
@@ -1083,6 +1087,6 @@ async function saveFollowerCount(aid,newCount){
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)}
 </script>
-<script src="slides.js?v=202612022233"></script>
+<script src="slides.js?v=202612022236"></script>
 </body>
 </html>

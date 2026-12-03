@@ -275,7 +275,7 @@
     if (!imgs.length) return [];
     const field = (id, fb) => { const el = document.getElementById(id); return (el && el.value) || fb || ''; };
     const out = [{ ...DEF_HOOK, text: field('hookI', p.hook) }];
-    for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_CARD, card: i, text: i === 1 ? field('slideI', p.slideshowTitle) : '' });
+    for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_CARD, card: i, text: i === 1 ? (field('hook2I', p.hook2) || field('slideI', p.slideshowTitle)) : '' });
     return out;
   }
 
@@ -291,7 +291,6 @@
     dirtyBuild = false;
     aiMsg = ''; aiRetry = false;
     draw();
-    if (!cfg && edImgs.length && aiCfg().key) autoLayout(true);
   }
 
   const cur = () => (curAuthor && curPostId && allPosts[curAuthor.id] && allPosts[curAuthor.id][curPostId]) || null;
@@ -344,7 +343,7 @@
       </div>
     </div>
     <div class="sb-col-ctl">
-      <div class="sb-lab">Text on slide ${sel + 1}<span class="sb-row"><button class="sb-mini" data-fill="hook">Use hook</button><button class="sb-mini" data-fill="title">Use title</button>${s.type === 'card' && s.ty != null ? '<button class="sb-mini" data-act="snap">Snap to excerpt</button>' : ''}</span></div>
+      <div class="sb-lab">Text on slide ${sel + 1}<span class="sb-row"><button class="sb-mini" data-fill="hook">Use hook 1</button><button class="sb-mini" data-fill="hook2">Use hook 2</button><button class="sb-mini" data-fill="title">Use title</button>${s.type === 'card' && s.ty != null ? '<button class="sb-mini" data-act="snap">Snap to excerpt</button>' : ''}</span></div>
       <textarea class="sb-ta" id="sbText" placeholder="Type text for this slide, or leave empty (Enter = new line)">${esc(s.text || '')}</textarea>
       <div class="sb-lab">Layout</div>
       <div class="sb-seg">${LAYOUTS.map(([t, l]) => `<button data-type="${t}" class="${s.type === t ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -539,7 +538,7 @@
       const th = el.querySelector(`[data-sel="${sel}"] span`); if (th) th.textContent = `${sel + 1}${ta.value.trim() ? ' · T' : ''}`;
     };
     el.querySelectorAll('[data-fill]').forEach((b) => (b.onclick = () => {
-      const v = b.dataset.fill === 'hook' ? (document.getElementById('hookI') || {}).value : (document.getElementById('slideI') || {}).value;
+      const v = (document.getElementById({ hook: 'hookI', hook2: 'hook2I', title: 'slideI' }[b.dataset.fill]) || {}).value;
       plan[sel].text = v || ''; changed(true);
     }));
     el.querySelectorAll('.sb-rng').forEach((r) => (r.oninput = () => {
@@ -862,11 +861,11 @@
   const AI_SYSTEM = `You lay out TikTok photo-carousel slides for BookTok romance accounts. You never write or rewrite text; you only choose layout numbers.
 Formats the creator uses (follow them):
 - Slide 1 "hook": a mood photo with the hook text centered on it in white TikTok text.
-- Next slides "card": the SAME (or another) photo with one excerpt page placed on top as a centered card. The first card slide carries the short slideshow title on the card's top edge; later card slides have empty text.
+- Next slides "card": the SAME (or another) photo with one excerpt page placed on top as a centered card. The first card slide (slide 2) carries a short line of text on the card's top edge ("Slide 2 text" in the request); later card slides have empty text.
 - "full": the excerpt page alone as the whole slide. Only use this when there is no photo at all.
 Rules:
 - Use photos (isExcerpt=false) as bg and excerpt pages (isExcerpt=true) as card. One card slide per excerpt, in the order given.
-- text: hook slide = the hook exactly; first card slide = the title exactly (may be empty); other card slides = "".
+- text: hook slide = the hook exactly; first card slide = the slide 2 text exactly (may be empty); other card slides = "".
 - aspect: pick ONE value for every slide. Prefer "3:4" for most photos, "9:16" for tall photos where cropping to 3:4 would cut the subject; "orig" only if neither works.
 - zoom (1.0–1.6) with panX/panY (0..1): frame the photo. zoom 1 shows the whole photo (after the aspect crop); higher zooms in, and panX/panY choose which part stays (0 = left/top, 1 = right/bottom). Never cut off a face.
 - Hook slide: the text block must NOT cover any face, eyes or mouth. First try moving y to a calm area (sky, wall, clothing, dark background). If the faces sit in the middle where the text has to go, zoom in slightly (1.1–1.4) and pan so the faces move toward the top or bottom edge, leaving a calm band for the text. Same for card slides: avoid hiding faces behind the excerpt where possible.
@@ -899,7 +898,8 @@ Rules:
 
   let aiBusy = false;
   // Ask the model for a layout of one post's images. Pure: no editor state.
-  async function computeLayout({ imgs, hook, title, onMsg = () => {} }) {
+  async function computeLayout({ imgs, hook, hook2 = '', title, onMsg = () => {} }) {
+    const text2 = String(hook2 || '').trim() ? hook2 : title;
     const c = aiCfg();
     onMsg('✨ Looking at the images…');
     const info = [];
@@ -908,7 +908,7 @@ Rules:
     const excerpts = info.map((x, i) => (x.isExcerpt ? i : -1)).filter((i) => i >= 0);
     const lines = Math.max(1, Math.ceil(hook.length / 28));
     const parts = [{ text:
-      `Hook: ${JSON.stringify(hook)}\nTitle: ${JSON.stringify(title)}\n` +
+      `Hook (slide 1): ${JSON.stringify(hook)}\nSlide 2 text: ${JSON.stringify(text2)}\n` +
       `Images (index, size, isExcerpt):\n` + info.map((x, i) => `#${i}: ${x.w}x${x.h}, isExcerpt=${x.isExcerpt}`).join('\n') +
       `\nThe hook renders in white at ~5.5% of the slide width per line and wraps at ~72% of the width: about ${lines} line(s), so the text block is roughly ${(lines * 6.2).toFixed(1)}% of the slide WIDTH tall. Return the slides in order.` }];
     info.forEach((x, i) => { parts.push({ text: `Image #${i}:` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: x.b64 } }); });
@@ -948,26 +948,28 @@ Rules:
       return b;
     });
     // text is never taken from the model: hook slide = hook, first card = title
-    let firstCard = true;
+    let firstCard = true, firstHook = true;
     slides.forEach((x) => {
-      if (x.type === 'hook') x.text = hook;
-      else if (x.type === 'card') { x.text = firstCard ? title : ''; firstCard = false; }
+      if (x.type === 'hook') { x.text = firstHook ? hook : ''; firstHook = false; }
+      else if (x.type === 'card') { x.text = firstCard ? text2 : ''; firstCard = false; }
     });
+    if (firstCard && slides[1] && !slides[1].text) slides[1].text = text2; // no excerpt card: slide 2 still gets its line
     for (const e of excerpts) if (!slides.some((x) => x.card === e && x.type !== 'hook')) slides.push({ ...DEF_CARD, bg: firstPhoto, card: e, text: '', aspect: (slides[0] || {}).aspect || 'orig', crop: info[e].trim });
     if (!slides.length) throw new Error('No slides came back');
     return { plan: slides, took };
   }
 
   // Layout without AI: hook on the first photo, each excerpt on it (trimmed).
-  async function basicLayout({ imgs, hook, title }) {
+  async function basicLayout({ imgs, hook, hook2 = '', title }) {
+    const text2 = String(hook2 || '').trim() ? hook2 : title;
     const info = [];
     for (const src of imgs) { try { info.push(await analyzeImage(src)); } catch (e) { info.push({ isExcerpt: false }); } }
     const photos = info.map((x, i) => (!x.isExcerpt ? i : -1)).filter((i) => i >= 0);
     const excerpts = info.map((x, i) => (x.isExcerpt ? i : -1)).filter((i) => i >= 0);
     const bg = photos.length ? photos[0] : 0;
     const out = [{ ...DEF_HOOK, bg, text: hook }];
-    excerpts.forEach((e, k) => out.push({ ...DEF_CARD, bg, card: e, text: k === 0 ? title : '', crop: info[e].trim || null }));
-    if (!excerpts.length) for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_HOOK, bg: i, text: '' });
+    excerpts.forEach((e, k) => out.push({ ...DEF_CARD, bg, card: e, text: k === 0 ? text2 : '', crop: info[e].trim || null }));
+    if (!excerpts.length) for (let i = 1; i < imgs.length; i++) out.push({ ...DEF_HOOK, bg: i, text: i === 1 ? text2 : '' });
     return out;
   }
 
@@ -978,10 +980,10 @@ Rules:
     aiBusy = true;
     const btn = document.getElementById('sbAuto'); if (btn) btn.disabled = true;
     const field = (id, fb) => { const el = document.getElementById(id); return (el && el.value) || fb || ''; };
-    const hook = field('hookI', post.hook), title = field('slideI', post.slideshowTitle);
+    const hook = field('hookI', post.hook), hook2 = field('hook2I', post.hook2), title = field('slideI', post.slideshowTitle);
     const imgsAtStart = edImgs.slice();
     try {
-      const { plan: pl, took } = await computeLayout({ imgs: imgsAtStart, hook, title, onMsg: setAiMsg });
+      const { plan: pl, took } = await computeLayout({ imgs: imgsAtStart, hook, hook2, title, onMsg: setAiMsg });
       if (edImgs.join('|') !== imgsAtStart.join('|')) throw new Error('Images changed while laying out — tap Auto layout again');
       plan = pl; sel = 0;
       dirtyBuild = built.length > 0;
@@ -1157,10 +1159,10 @@ Rules:
           let pl = p.slideCfg && p.slideCfg.plan, st = { ...DEF_STYLE, ...((p.slideCfg && p.slideCfg.style) || {}) };
           if (!pl || relayout) {
             if (aiOn) {
-              try { pl = (await computeLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '', onMsg: set })).plan; }
-              catch (e) { if (e.busy) throw e; set('AI layout failed (' + e.message + ') — using the basic layout'); pl = await basicLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '' }); }
+              try { pl = (await computeLayout({ imgs, hook: p.hook || '', hook2: p.hook2 || '', title: p.slideshowTitle || '', onMsg: set })).plan; }
+              catch (e) { if (e.busy) throw e; set('AI layout failed (' + e.message + ') — using the basic layout'); pl = await basicLayout({ imgs, hook: p.hook || '', hook2: p.hook2 || '', title: p.slideshowTitle || '' }); }
             } else {
-              pl = await basicLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '' });
+              pl = await basicLayout({ imgs, hook: p.hook || '', hook2: p.hook2 || '', title: p.slideshowTitle || '' });
             }
             if (!(p.slideCfg && p.slideCfg.style)) st = { ...DEF_STYLE };
           }
