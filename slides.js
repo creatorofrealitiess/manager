@@ -289,7 +289,7 @@
     tiktok = post.tiktok || null;
     sel = 0;
     dirtyBuild = false;
-    aiMsg = '';
+    aiMsg = ''; aiRetry = false;
     draw();
     if (!cfg && edImgs.length && aiCfg().key) autoLayout(true);
   }
@@ -331,7 +331,7 @@
 
     el.innerHTML = `<div class="sb-wrap">
   <div class="sb-top"><button class="sb-auto" id="sbAuto">&#10024; Auto layout</button><button class="sb-gear" id="sbGear" title="AI settings">&#9881;&#65039;</button></div>
-  <div class="sb-ai" id="sbAi">${esc(aiMsg)}</div>
+  <div class="sb-ai" id="sbAi">${aiMsgHtml()}</div>
   <div class="sb-strip" id="sbStrip">${plan.map((x, i) => `<div class="sb-th ${i === sel ? 'on' : ''}" data-sel="${i}"><span>${i + 1}${x.text && x.text.trim() ? ' · T' : ''}</span><canvas></canvas></div>`).join('')}<button class="sb-add" id="sbAdd" title="Add a slide">+</button></div>
   <div class="sb-main">
     <div class="sb-col-prev">
@@ -568,6 +568,7 @@
     }));
     el.querySelector('#sbBuild').onclick = build;
     el.querySelector('#sbAuto').onclick = () => autoLayout(false);
+    { const rb = el.querySelector('#sbRetry'); if (rb) rb.onclick = () => autoLayout(); }
     el.querySelector('#sbGear').onclick = openSettings;
     el.querySelector('#sbSend').onclick = openSend;
   }
@@ -761,7 +762,14 @@
       think: lsGet(LS.think, 'low'),
     };
   }
-  function setAiMsg(t) { aiMsg = t; const el = document.getElementById('sbAi'); if (el) el.textContent = t; }
+  let aiRetry = false;
+  function aiMsgHtml() { return escA(aiMsg) + (aiRetry ? ' <button class="sb-mini" id="sbRetry" style="margin-left:6px">↻ Retry</button>' : ''); }
+  function setAiMsg(t, retry = false) {
+    aiMsg = t; aiRetry = retry;
+    const el = document.getElementById('sbAi'); if (!el) return;
+    el.innerHTML = aiMsgHtml();
+    const b = el.querySelector('#sbRetry'); if (b) b.onclick = () => autoLayout();
+  }
 
   // https pages can call http://127.0.0.1 / localhost, but not other http addresses.
   function mixedContentRisk(base) {
@@ -798,15 +806,18 @@
       return gemini({ parts, system, schema, temperature, attempt, onRetry });
     }
     const busy = !r.ok && ([429, 500, 502, 503, 504].includes(r.status) || /high demand|overloaded|unavailable|try again/i.test((j.error && j.error.message) || ''));
-    if (busy && attempt < 4) {
+    if (busy && attempt < 1) {
       // Google's "high demand" / overloaded replies are usually brief — wait and try again
-      const wait = [3000, 8000, 15000, 25000][attempt];
-      onRetry({ attempt: attempt + 1, of: 4, until: Date.now() + wait });
+      const wait = 5000;
+      onRetry({ attempt: attempt + 1, of: 1, until: Date.now() + wait });
       await new Promise((res) => setTimeout(res, wait));
-      onRetry({ attempt: attempt + 1, of: 4, until: 0 });
+      onRetry({ attempt: attempt + 1, of: 1, until: 0 });
       return gemini({ parts, system, schema, temperature, attempt: attempt + 1, onRetry });
     }
-    if (!r.ok) throw new Error(((j.error && j.error.message) || `Gateway error ${r.status}`) + (busy ? ' (tried 5 times)' : ''));
+    if (!r.ok) {
+      const err = new Error(busy ? `${c.model} is still busy (high demand). Wait a minute, then retry.` : ((j.error && j.error.message) || `Gateway error ${r.status}`));
+      err.busy = busy; throw err;
+    }
     const cand = (j.candidates || [])[0];
     const text = ((cand && cand.content && cand.content.parts) || []).filter((p) => !p.thought && p.text).map((p) => p.text).join('');
     if (!text) throw new Error('Empty reply' + (cand && cand.finishReason ? ` (${cand.finishReason})` : ''));
@@ -905,8 +916,8 @@ Rules:
     let rt = null; // retry state while Google says it's busy
     const say = () => {
       const secs = Math.round((Date.now() - t0) / 1000);
-      if (rt && rt.until) onMsg(`⏳ ${c.model} is busy (high demand) — retrying in ${Math.max(1, Math.ceil((rt.until - Date.now()) / 1000))}s (retry ${rt.attempt} of ${rt.of})… ${secs}s`);
-      else if (rt) onMsg(`✨ Retry ${rt.attempt} of ${rt.of}: ${c.model} is laying out the slides… ${secs}s`);
+      if (rt && rt.until) onMsg(`⏳ ${c.model} is busy (high demand) — trying once more in ${Math.max(1, Math.ceil((rt.until - Date.now()) / 1000))}s… ${secs}s`);
+      else if (rt) onMsg(`✨ Second try: ${c.model} is laying out the slides… ${secs}s`);
       else onMsg(`✨ ${c.model} is laying out the slides… ${secs}s`);
     };
     const tick = setInterval(say, 1000);
@@ -978,7 +989,7 @@ Rules:
       scheduleSave();
       draw();
     } catch (e) {
-      setAiMsg('Auto layout: ' + e.message);
+      setAiMsg('Auto layout: ' + e.message, !!e.busy);
     } finally {
       aiBusy = false;
       const b = document.getElementById('sbAuto'); if (b) b.disabled = false;
@@ -1132,7 +1143,8 @@ Rules:
       running = true; batchStop = false;
       $('btGo').disabled = true; $('btGo').textContent = 'Working…';
       ov.querySelectorAll('.bt-ck').forEach((c) => (c.disabled = true));
-      let ok = 0, skipped = 0, failed = 0;
+      let ok = 0, skipped = 0, failed = 0, paused = false;
+      const done = [];
       for (const r of todo) {
         if (batchStop) break;
         const set = (m) => { r.msg = m; const el = ov.querySelector(`.bt-row[data-k="${r.aid}/${r.pid}"] .bt-st`); if (el) el.textContent = m; };
@@ -1146,7 +1158,7 @@ Rules:
           if (!pl || relayout) {
             if (aiOn) {
               try { pl = (await computeLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '', onMsg: set })).plan; }
-              catch (e) { set('AI layout failed (' + e.message + ') — using the basic layout'); pl = await basicLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '' }); }
+              catch (e) { if (e.busy) throw e; set('AI layout failed (' + e.message + ') — using the basic layout'); pl = await basicLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '' }); }
             } else {
               pl = await basicLayout({ imgs, hook: p.hook || '', title: p.slideshowTitle || '' });
             }
@@ -1170,14 +1182,19 @@ Rules:
           } else set('Built ✓');
           ok++;
         } catch (e) {
+          if (e.busy) { set('⏸ Paused — ' + e.message); paused = true; paintRow(r); break; }
           set('Error: ' + e.message); failed++;
         }
+        done.push(r);
         paintRow(r);
       }
       running = false;
-      $('btGo').disabled = false; $('btGo').textContent = 'Prepare selected';
-      ov.querySelectorAll('.bt-ck').forEach((c) => (c.disabled = false));
-      $('btLog').textContent = `${batchStop ? 'Stopped. ' : 'Done. '}${ok} ready, ${skipped} skipped, ${failed} failed.${doSend ? ' Open each inbox notification on your phone to add the sound — TikTok locks a draft once it’s saved.' : ''}`;
+      if (paused) done.forEach((r) => (r.on = false)); // Retry picks up where it stopped
+      $('btGo').disabled = false; $('btGo').textContent = paused ? '↻ Retry' : 'Prepare selected';
+      paint();
+      $('btLog').textContent = paused
+        ? `Paused: Google says ${aiCfg().model} is busy right now. ${ok} ready so far, ${skipped} skipped, ${failed} failed. Wait a minute, then tap ↻ Retry to continue from where it stopped.`
+        : `${batchStop ? 'Stopped. ' : 'Done. '}${ok} ready, ${skipped} skipped, ${failed} failed.${doSend ? ' Open each inbox notification on your phone to add the sound — TikTok locks a draft once it’s saved.' : ''}`;
     };
   }
 
