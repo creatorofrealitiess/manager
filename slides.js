@@ -771,7 +771,7 @@
     } catch (e) { return false; }
   }
 
-  async function gemini({ parts, system, schema, temperature = 0.2, attempt = 0 }) {
+  async function gemini({ parts, system, schema, temperature = 0.2, attempt = 0, onRetry = () => {} }) {
     const c = aiCfg();
     if (!c.key) throw new Error('Add your API key in ⚙️ settings first');
     let url = `${c.base.replace(/\/+$/, '')}/models/${encodeURIComponent(c.model)}:generateContent`;
@@ -795,13 +795,16 @@
     if (!r.ok && r.status === 400 && body.generationConfig.thinkingConfig && /think/i.test(JSON.stringify(j))) {
       // this model/gateway doesn't take a thinking level — remember that and retry without it
       lsSet(LS.think, 'default');
-      return gemini({ parts, system, schema, temperature, attempt });
+      return gemini({ parts, system, schema, temperature, attempt, onRetry });
     }
     const busy = !r.ok && ([429, 500, 502, 503, 504].includes(r.status) || /high demand|overloaded|unavailable|try again/i.test((j.error && j.error.message) || ''));
     if (busy && attempt < 4) {
       // Google's "high demand" / overloaded replies are usually brief — wait and try again
-      await new Promise((res) => setTimeout(res, [3000, 8000, 15000, 25000][attempt]));
-      return gemini({ parts, system, schema, temperature, attempt: attempt + 1 });
+      const wait = [3000, 8000, 15000, 25000][attempt];
+      onRetry({ attempt: attempt + 1, of: 4, until: Date.now() + wait });
+      await new Promise((res) => setTimeout(res, wait));
+      onRetry({ attempt: attempt + 1, of: 4, until: 0 });
+      return gemini({ parts, system, schema, temperature, attempt: attempt + 1, onRetry });
     }
     if (!r.ok) throw new Error(((j.error && j.error.message) || `Gateway error ${r.status}`) + (busy ? ' (tried 5 times)' : ''));
     const cand = (j.candidates || [])[0];
@@ -899,10 +902,17 @@ Rules:
       `\nThe hook renders in white at ~5.5% of the slide width per line and wraps at ~72% of the width: about ${lines} line(s), so the text block is roughly ${(lines * 6.2).toFixed(1)}% of the slide WIDTH tall. Return the slides in order.` }];
     info.forEach((x, i) => { parts.push({ text: `Image #${i}:` }); parts.push({ inlineData: { mimeType: 'image/jpeg', data: x.b64 } }); });
     const t0 = Date.now();
-    const tick = setInterval(() => onMsg(`✨ ${c.model} is laying out the slides… ${Math.round((Date.now() - t0) / 1000)}s`), 1000);
-    onMsg(`✨ ${c.model} is laying out the slides… 0s`);
+    let rt = null; // retry state while Google says it's busy
+    const say = () => {
+      const secs = Math.round((Date.now() - t0) / 1000);
+      if (rt && rt.until) onMsg(`⏳ ${c.model} is busy (high demand) — retrying in ${Math.max(1, Math.ceil((rt.until - Date.now()) / 1000))}s (retry ${rt.attempt} of ${rt.of})… ${secs}s`);
+      else if (rt) onMsg(`✨ Retry ${rt.attempt} of ${rt.of}: ${c.model} is laying out the slides… ${secs}s`);
+      else onMsg(`✨ ${c.model} is laying out the slides… ${secs}s`);
+    };
+    const tick = setInterval(say, 1000);
+    say();
     let out;
-    try { out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA }); }
+    try { out = await gemini({ parts, system: AI_SYSTEM, schema: AI_SCHEMA, onRetry: (x) => { rt = x; say(); } }); }
     finally { clearInterval(tick); }
     const took = Math.round((Date.now() - t0) / 1000);
 
