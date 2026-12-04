@@ -53,7 +53,8 @@
 .pb-dt{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .pb-dt b{font-size:.92rem}.pb-dt span{font-weight:500;color:var(--txt2)}
 .pb-rel{font-size:.7rem;font-weight:700;color:var(--accent-h)}
-.pb-hook{font-size:.84rem;line-height:1.4;color:var(--txt2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.pb-book{color:var(--txt);font-weight:700}
+.pb-hook{font-size:.84rem;line-height:1.4;color:var(--txt2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .pb-chips{display:flex;flex-wrap:wrap;gap:5px}
 .pb-chip{font-size:.68rem;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--bg-warm);color:var(--txt2)}
 .pb-chip.ok{background:var(--ready-bg);color:#1d6b40}.pb-chip.warn{background:#fdf6e8;color:#7a5410}
@@ -119,6 +120,12 @@
     return `<span class="pb-av" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:${projColor(a)}">${pic ? `<img src="${esc(pic)}" alt="">` : esc(a.init || a.name.slice(0, 2))}</span>`;
   };
   const isSent = (p) => !!(p.tiktok && p.tiktok.sentAt);
+  // Book name: the post's Book field, else a short first line of Context
+  const bookName = (p) => {
+    if (p.book && String(p.book).trim()) return String(p.book).trim();
+    const first = String(p.context || '').split('\n')[0].trim();
+    return first && first.length <= 60 ? first : '';
+  };
   const isBuilt = (p) => Array.isArray(p.builtImages) && p.builtImages.length > 0;
   const stale = (p) => !!(window.SlideBuilder && SlideBuilder.isStale && SlideBuilder.isStale(p));
   const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${ap}`; };
@@ -210,7 +217,7 @@ ${secs || `<div class="pb-empty">${all.length ? 'Nothing here for this filter.' 
   ${thumb}
   <div class="pb-body">
     <div class="pb-dt"><b>${fmtDay(d)}${p.scheduledTime ? ` <span>· ${fmtTime(p.scheduledTime)}</span>` : ''}</b>${rel ? `<span class="pb-rel">${rel}</span>` : ''}</div>
-    <div class="pb-hook" data-open="${k}">${esc([p.hook, p.hook2].filter(Boolean).join(' / ') || 'No hook yet')}</div>
+    <div class="pb-hook" data-open="${k}">${bookName(p) ? `<b class="pb-book">&#128218; ${esc(bookName(p))}:</b> ` : ''}${esc([p.hook, p.hook2].filter(Boolean).join(' / ') || 'No hook yet')}</div>
     <div class="pb-chips">${chips.join('')}</div>
     <div class="pb-msg">${busy ? esc(busy) : ''}</div>
     <div class="pb-act">${btn}<button class="pb-edit" data-open="${k}" aria-label="Open post">&#9998;</button></div>

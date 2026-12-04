@@ -36,7 +36,7 @@
 .sb-prev canvas{touch-action:none;cursor:grab}
 .sb-prev canvas.dragging{cursor:grabbing}
 .sb-vtog{max-width:260px;margin:0 auto 10px}
-.tk-phone{position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/19.5;background:#000;border-radius:30px;overflow:hidden;box-shadow:0 0 0 6px #1b1b1b,0 10px 30px rgba(0,0,0,.25);color:#fff;font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;user-select:none}
+.tk-phone{touch-action:pan-y;position:relative;width:100%;max-width:340px;margin:0 auto;aspect-ratio:9/19.5;background:#000;border-radius:30px;overflow:hidden;box-shadow:0 0 0 6px #1b1b1b,0 10px 30px rgba(0,0,0,.25);color:#fff;font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;user-select:none}
 .tk-feed{position:absolute;left:0;right:0;top:0;bottom:7%;display:flex;align-items:center;justify-content:center;background:#000}
 .tk-feed canvas{width:100%;height:auto;max-height:100%;object-fit:contain;display:block}
 .tk-top{position:absolute;top:5.5%;left:0;right:0;text-align:center;font-size:.8rem;text-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -53,6 +53,10 @@
 .tk-nav{position:absolute;left:0;right:0;bottom:0;height:7%;background:#000;display:flex;justify-content:space-around;align-items:center;font-size:.58rem;opacity:.9;border-top:1px solid #222}
 .tk-plus{background:#fff;color:#000;border-radius:7px;padding:1px 10px;font-weight:800;font-size:.9rem}
 .tk-tap{position:absolute;top:10%;bottom:30%;width:30%;cursor:pointer}.tk-prev{left:0}.tk-next{right:20%}
+.tk-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin:10px 0 0}
+.tk-pager button{width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--white);font-size:1.2rem;cursor:pointer;color:var(--txt)}
+.tk-pager button:disabled{opacity:.35;cursor:default}
+.tk-pager span{font-size:.8rem;font-weight:600;color:var(--txt2);min-width:44px;text-align:center}
 .sb-det{border-top:1px solid var(--border);margin-top:12px;padding-top:8px}
 .sb-det summary{cursor:pointer;font:600 .78rem 'DM Sans',sans-serif;color:var(--txt2);padding:4px 0;list-style:none}
 .sb-det summary::before{content:'▸ ';color:var(--txt3)}
@@ -414,7 +418,8 @@
   <div class="tk-nav"><span>Home</span><span>Friends</span><span class="tk-plus">+</span><span>Inbox</span><span>Profile</span></div>
   <div class="tk-tap tk-prev" data-tk="-1"></div><div class="tk-tap tk-next" data-tk="1"></div>
 </div>
-<div class="sb-hint">Tap the left or right side to flip slides · the buttons and caption cover these areas on real phones</div>`;
+<div class="tk-pager"><button data-tk="-1" aria-label="Previous slide" ${sel === 0 ? 'disabled' : ''}>&#8249;</button><span>${sel + 1} / ${plan.length}</span><button data-tk="1" aria-label="Next slide" ${sel >= plan.length - 1 ? 'disabled' : ''}>&#8250;</button></div>
+<div class="sb-hint">Swipe, tap the sides, or use the arrows to flip slides · the buttons and caption cover these areas on real phones</div>`;
   }
   let lastGeo = null;
   let prevTimer = null;
@@ -512,10 +517,20 @@
   function wire(el) {
     if (view === 'edit') wireDrag(el.querySelector('#sbPrev'));
     el.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => { view = b.dataset.view; draw(); }));
-    el.querySelectorAll('[data-tk]').forEach((t) => (t.onclick = () => {
-      const n = sel + (+t.dataset.tk);
-      if (n >= 0 && n < plan.length) { sel = n; draw(); }
-    }));
+    const flip = (d) => { const n = sel + d; if (n >= 0 && n < plan.length) { sel = n; draw(); } };
+    let swiped = 0;
+    el.querySelectorAll('[data-tk]').forEach((t) => (t.onclick = () => { if (Date.now() - swiped < 400) return; flip(+t.dataset.tk); }));
+    const phone = el.querySelector('#tkPhone');
+    if (phone) {
+      // swipe (finger or mouse drag) like the TikTok carousel
+      let sw = null;
+      phone.onpointerdown = (e) => { sw = { x: e.clientX, y: e.clientY }; };
+      phone.onpointerup = (e) => {
+        if (!sw) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
+        if (Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiped = Date.now(); flip(dx < 0 ? 1 : -1); }
+      };
+      phone.onpointercancel = () => { sw = null; };
+    }
     el.querySelectorAll('.sb-det').forEach((d) => (d.ontoggle = () => { if (d.open) openSections.add(d.dataset.sec); else openSections.delete(d.dataset.sec); }));
     el.querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => { sel = +b.dataset.sel; draw(); }));
     el.querySelector('#sbAdd').onclick = () => {
