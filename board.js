@@ -53,7 +53,7 @@
 .pb-dt{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .pb-dt b{font-size:.92rem}.pb-dt span{font-weight:500;color:var(--txt2)}
 .pb-rel{font-size:.7rem;font-weight:700;color:var(--accent-h)}
-.pb-book{color:var(--txt);font-weight:700}
+.pb-book{font-size:.86rem;line-height:1.35;color:var(--txt);font-weight:700;cursor:pointer;margin-bottom:-4px}
 .pb-hook{font-size:.84rem;line-height:1.4;color:var(--txt2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
 .pb-chips{display:flex;flex-wrap:wrap;gap:5px}
 .pb-chip{font-size:.68rem;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--bg-warm);color:var(--txt2)}
@@ -121,7 +121,7 @@
   };
   const isSent = (p) => !!(p.tiktok && p.tiktok.sentAt);
   // Book name comes from the post's Slideshow Title (any leading 📚 or trailing colon is dropped, since the card adds them)
-  const bookName = (p) => String(p.slideshowTitle || '').trim().replace(/^\u{1F4DA}\s*/u, '').replace(/\s*:\s*$/, '');
+  const bookName = (p) => String(p.slideshowTitle || '').trim().replace(/^\u{1F4DA}[\s:]*/u, '').replace(/\s*:\s*$/, '');
   const isBuilt = (p) => Array.isArray(p.builtImages) && p.builtImages.length > 0;
   const stale = (p) => !!(window.SlideBuilder && SlideBuilder.isStale && SlideBuilder.isStale(p));
   const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${ap}`; };
@@ -213,7 +213,8 @@ ${secs || `<div class="pb-empty">${all.length ? 'Nothing here for this filter.' 
   ${thumb}
   <div class="pb-body">
     <div class="pb-dt"><b>${fmtDay(d)}${p.scheduledTime ? ` <span>· ${fmtTime(p.scheduledTime)}</span>` : ''}</b>${rel ? `<span class="pb-rel">${rel}</span>` : ''}</div>
-    <div class="pb-hook" data-open="${k}">${bookName(p) ? `<b class="pb-book">&#128218; ${esc(bookName(p))}:</b> ` : ''}${esc([p.hook, p.hook2].filter(Boolean).join(' / ') || 'No hook yet')}</div>
+    ${bookName(p) ? `<div class="pb-book" data-open="${k}">&#128218; ${esc(bookName(p))}</div>` : ''}
+    <div class="pb-hook" data-open="${k}">${esc([p.hook, p.hook2].filter(Boolean).join(' / ') || 'No hook yet')}</div>
     <div class="pb-chips">${chips.join('')}</div>
     <div class="pb-msg">${busy ? esc(busy) : ''}</div>
     <div class="pb-act">${btn}<button class="pb-edit" data-open="${k}" aria-label="Open post">&#9998;</button></div>
