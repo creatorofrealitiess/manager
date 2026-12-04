@@ -120,12 +120,8 @@
     return `<span class="pb-av" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.36)}px;background:${projColor(a)}">${pic ? `<img src="${esc(pic)}" alt="">` : esc(a.init || a.name.slice(0, 2))}</span>`;
   };
   const isSent = (p) => !!(p.tiktok && p.tiktok.sentAt);
-  // Book name: the post's Book field, else a short first line of Context
-  const bookName = (p) => {
-    if (p.book && String(p.book).trim()) return String(p.book).trim();
-    const first = String(p.context || '').split('\n')[0].trim();
-    return first && first.length <= 60 ? first : '';
-  };
+  // Book name comes from the post's Slideshow Title (any leading 📚 or trailing colon is dropped, since the card adds them)
+  const bookName = (p) => String(p.slideshowTitle || '').trim().replace(/^\u{1F4DA}\s*/u, '').replace(/\s*:\s*$/, '');
   const isBuilt = (p) => Array.isArray(p.builtImages) && p.builtImages.length > 0;
   const stale = (p) => !!(window.SlideBuilder && SlideBuilder.isStale && SlideBuilder.isStale(p));
   const fmtTime = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, '0')} ${ap}`; };
